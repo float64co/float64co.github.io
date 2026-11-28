@@ -75,3 +75,35 @@ test('the window shader finds its places in three.js', () => {
   set(true);
   assert.equal(shader.uniforms.windowsLit.value, 1);
 });
+
+test('lamps stay fixed to the bodywork of a car that banks and tips in flight', () => {
+  const scene = new THREE.Scene();
+  const lights = createHeadlights(scene);
+  const mesh = new THREE.Group();
+  const model = new THREE.Group();
+  mesh.add(model);
+  mesh.position.set(5, 40, -3);
+  mesh.rotation.y = 0.7;
+  model.rotation.set(-0.3, 0, 0.5, 'YXZ');
+  lights.update({ name: 'car', mesh, model }, true);
+  scene.updateMatrixWorld(true);
+  mesh.updateMatrixWorld(true);
+  // Each lamp sits where the same spot on the bodywork is.
+  const lamps = lights.group.children.find((set) => set.visible).children;
+  assert.equal(lamps.length, 4);
+  for (const lamp of lamps) {
+    const onBody = model.localToWorld(lamp.position.clone());
+    assert.ok(lamp.getWorldPosition(new THREE.Vector3()).distanceTo(onBody) < 1e-6);
+  }
+});
+
+test('flying traffic shows its lamps at night', async () => {
+  const { createAirTraffic } = await import('../src/air-traffic.js');
+  const air = createAirTraffic(new THREE.Scene(), () => {}, () => false);
+  air.update(0, { x: 0, y: 1, z: 0 }, 450, [], 1 / 60);
+  assert.ok(air.cars.length > 10);
+  air.draw(true);
+  assert.equal(air.meshes.taillamps.count, air.cars.length);
+  air.draw(false);
+  assert.equal(air.meshes.taillamps.count, 0);
+});

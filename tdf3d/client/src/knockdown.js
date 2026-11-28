@@ -5,6 +5,11 @@ const SAFE = 4;
 
 export const damageAt = (speed) => Math.max(0, (speed - SAFE) * PER_SPEED);
 
+// Landing, by the speed of it. From a car's roof is nothing; from about 6 m up
+// it knocks you down; from about 18 m it kills.
+export const FALL = { safe: 7, perSpeed: 8.5, knock: 10 }; // m/s, HP per m/s, m/s
+export const fallDamage = (speed) => Math.max(0, (speed - FALL.safe) * FALL.perSpeed);
+
 // strikers: footprints with velocities. Knocks the walker over if one is driving
 // into them. Tells the walker what is close, so they don't get up inside it.
 // Returns the damage done.

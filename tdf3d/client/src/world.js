@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { PITCH, ROAD, SIZE, SITE_COLOURS } from './city.js';
 import { addWindows } from './windows.js';
+import { createStreetscape } from './streetscape.js';
 
 const CHUNK = 5; // blocks per side of one instanced chunk
+const DETAILS = 10; // and for the small things on them, so that they cost fewer draws
 const LAND = 60000; // ground reaches far past the city, for aircraft
 // Blocks each side of a vehicle or player that are solid: at least 120 m.
 const SOLID = 2;
@@ -34,7 +36,8 @@ function createStreamer(physics, blocks) {
     }
     for (const cell of wanted) {
       if (loaded.has(cell)) continue;
-      loaded.set(cell, byCell.get(cell).buildings.map((b) => physics.createCollider(
+      const { buildings, street = [] } = byCell.get(cell);
+      loaded.set(cell, [...buildings, ...street].map((b) => physics.createCollider(
         RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z),
       )));
     }
@@ -126,13 +129,20 @@ export function buildWorld(scene, physics, blocks) {
     buildings.forEach((b, n) => {
       matrix.makeScale(b.w, b.h, b.d).setPosition(b.x, b.h / 2, b.z);
       mesh.setMatrixAt(n, matrix);
-      if (b.site) mesh.setColorAt(n, color.set(SITE_COLOURS[b.site]));
-      else mesh.setColorAt(n, color.setHSL(0.05 + b.shade * 0.1, 0.25, 0.35 + b.shade * 0.3));
+      mesh.setColorAt(n, color.set(b.colour ?? SITE_COLOURS[b.site]));
     });
     scene.add(mesh);
   }
 
-  for (const b of blocks) if (b.site) scene.add(sign(b.buildings[0]));
+  for (const b of blocks) if (b.site === 'hospital' || b.site === 'police') scene.add(sign(b.buildings[0]));
+  const areas = new Map();
+  const area = (v) => Math.floor((v + SIZE / 2) / PITCH / DETAILS);
+  for (const b of blocks) {
+    const key = `${area(b.x)},${area(b.z)}`;
+    if (!areas.has(key)) areas.set(key, []);
+    areas.get(key).push(b);
+  }
+  for (const list of areas.values()) createStreetscape(scene, list);
 
   return { update: createStreamer(physics, blocks), setNight };
 }

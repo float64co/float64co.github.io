@@ -5,6 +5,7 @@ import { GROUND, GROUND_TUNES, createGroundVehicle } from './ground.js';
 import { AIR_TUNES, createHelicopter, createSpaceplane } from './air.js';
 import { WALK_TUNE, createWalker } from './foot.js';
 import * as THREE from 'three';
+import { HIDDEN_BLUES } from './police.js';
 
 const MAKERS = {
   ...Object.fromEntries(GROUND.map((name) => [name, createGroundVehicle])),
@@ -35,7 +36,8 @@ const heading = (body) => {
 };
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
-export function createGarage(scene, physics, spawn, first = 'car', onSpawn = () => {}) {
+// findSpot(x, z, yaw): where on a road to put a replacement vehicle.
+export function createGarage(scene, physics, spawn, first = 'car', onSpawn = () => {}, findSpot = roadSpot) {
   let current = MAKERS[first](first, scene, physics, spawn);
   const parked = new Map(); // name -> vehicle, at most one of each
   const onFoot = () => current.name === 'on foot';
@@ -62,7 +64,7 @@ export function createGarage(scene, physics, spawn, first = 'car', onSpawn = () 
 
   // Replace whatever the player is using with a fresh one on the nearest road.
   function respawn(name) {
-    const spot = roadSpot(current.body.translation().x, current.body.translation().z, heading(current.body));
+    const spot = findSpot(current.body.translation().x, current.body.translation().z, heading(current.body));
     current.dispose();
     parked.get(name)?.dispose();
     parked.delete(name);
@@ -86,7 +88,7 @@ export function createGarage(scene, physics, spawn, first = 'car', onSpawn = () 
     for (const [angle, reach] of [[Math.PI / 2, side], [-Math.PI / 2, side], [Math.PI, 4.2]]) {
       const spot = {
         x: p.x + Math.sin(yaw + angle) * reach,
-        y: p.y + 0.4,
+        y: p.y - (current.ride ?? 0.9) + 1.3, // standing height, however tall the vehicle
         z: p.z + Math.cos(yaw + angle) * reach,
       };
       if (!physics.intersectionWithShape(spot, { x: 0, y: 0, z: 0, w: 1 }, shape))
@@ -102,7 +104,7 @@ export function createGarage(scene, physics, spawn, first = 'car', onSpawn = () 
       const [nearest] = [...parked]
         .filter(([, v]) => !v.condition || v.condition.hp > 0)
         .map(([key, v]) => [distance(p, v.body.translation()), v, key])
-        .filter(([d]) => d <= REACH)
+        .filter(([d, v]) => d <= (v.name === 'bus' ? REACH + 2 : REACH))
         .sort((a, b) => a[0] - b[0]);
       if (!nearest) return 'No vehicle close enough';
       current.dispose();
@@ -111,14 +113,23 @@ export function createGarage(scene, physics, spawn, first = 'car', onSpawn = () 
       return null;
     }
     const v = current.body.linvel();
+    const ride = current.ride ?? 0.9;
     const ground = physics.castRay(
-      new RAPIER.Ray(p, { x: 0, y: -1, z: 0 }), 2, true, undefined, undefined, undefined, current.body,
+      new RAPIER.Ray(p, { x: 0, y: -1, z: 0 }), ride + 1.1, true, undefined, undefined, undefined, current.body,
     );
-    if (Math.hypot(v.x, v.y, v.z) > 2) return 'Stop before getting out';
-    if (!ground) return 'Land before getting out';
+    // A car or bus in the air can be jumped from, whatever its speed, and an
+    // aircraft whenever it is moving or off the ground.
+    const aircraft = Boolean(current.abandon);
+    const bail = aircraft ? !ground || Math.hypot(v.x, v.y, v.z) > 2
+      : Boolean(current.setFlying) && (current.flying || !ground);
+    if (!bail && Math.hypot(v.x, v.y, v.z) > 2) return 'Stop before getting out';
+    if (!bail && !ground) return 'Land before getting out';
     const spot = doorstep();
-    park(current);
+    const velocity = { x: v.x, y: v.y, z: v.z };
+    if (bail) current.abandon?.(); // it carries on without them
+    park(current); // left to itself it drops
     current = tuned(createWalker('on foot', scene, physics, spot));
+    if (bail) current.leap(velocity);
     return null;
   }
 
@@ -145,23 +156,31 @@ export function createGarage(scene, physics, spawn, first = 'car', onSpawn = () 
     // Dragged out of whatever they are in, to stand at `spot`. The vehicle stays.
     eject(spot) {
       if (onFoot()) return false;
-      const { y } = current.body.translation();
+      const y = current.body.translation().y - (current.ride ?? 0.9) + 0.8;
       const yaw = heading(current.body);
       park(current);
       current = tuned(createWalker('on foot', scene, physics, { x: spot.x, y: Math.max(0.9, y + 0.1), z: spot.z, yaw }));
       return true;
     },
     // From on foot, straight into a car that was somebody else's.
-    hijack(spot, colours, police, condition) {
+    hijack(spot, colours, police, condition, kind = 'car') {
       current.dispose();
-      current = tuned(MAKERS.car('car', scene, physics, spot, colours));
+      current = tuned(MAKERS[kind](kind, scene, physics, spot, colours));
       current.stolen = true;
       if (condition) current.condition = condition; // as damaged as it was
       if (!police) return;
-      for (const [x, colour] of [[-0.35, 0xff1030], [0.35, 0x2060ff]]) {
+      if (police === 'unmarked') {
+        for (const [x, y, z] of HIDDEN_BLUES) {
+          const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.07, 0.05), new THREE.MeshBasicMaterial({ color: 0x2f7bff }));
+          lamp.position.set(x, y, z);
+          current.model.add(lamp);
+        }
+        return;
+      }
+      for (const [x, colour] of [[-0.35, 0x2f7bff], [0.35, 0x2f7bff]]) {
         const bar = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.18, 0.35), new THREE.MeshBasicMaterial({ color: colour }));
         bar.position.set(x, 1.2, -0.3);
-        current.mesh.add(bar);
+        current.model.add(bar);
       }
     },
     // Put the player on foot at `door`, with a car waiting at `kerb`. Whatever

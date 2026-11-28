@@ -4,7 +4,7 @@ import * as THREE from 'three';
 const WHITE = 0xfff4d0;
 const RED = 0xff2a20;
 // Where the lamps sit on each kind of vehicle: across, up, front, back.
-const MOUNTS = {
+export const MOUNTS = {
   car: { across: [-0.65, 0.65], up: 0.05, front: 2.02, back: -2.02 },
   motorbike: { across: [0], up: 0.35, front: 0.75, back: -0.75 },
 };
@@ -50,6 +50,7 @@ export function createHeadlights(scene) {
   const group = new THREE.Group();
   const light = new THREE.SpotLight(WHITE, 0, 70, 0.55, 0.5, 1);
   scene.add(group, light, light.target);
+  const attitude = new THREE.Quaternion();
   const lamps = Object.fromEntries(Object.entries(MOUNTS).map(([name, m]) => {
     const set = new THREE.Group();
     for (const x of m.across) {
@@ -74,7 +75,11 @@ export function createHeadlights(scene) {
       light.intensity = mount ? 45 : 0;
       if (!mount) return;
       for (const [name, set] of Object.entries(lamps)) set.visible = name === vehicle.name;
-      const { position, quaternion } = vehicle.mesh;
+      // Fixed to the bodywork, which banks and tips (and leans) on its own,
+      // apart from the physics body.
+      const { position } = vehicle.mesh;
+      const quaternion = attitude.copy(vehicle.mesh.quaternion);
+      if (vehicle.model) quaternion.multiply(vehicle.model.quaternion);
       group.position.copy(position);
       group.quaternion.copy(quaternion);
       light.position.set(0, mount.up + 0.3, mount.front).applyQuaternion(quaternion).add(position);

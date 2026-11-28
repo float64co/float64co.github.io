@@ -19,7 +19,7 @@ export function carjack(garage, traffic) {
   if (!target) return false;
   const own = [...garage.parked.values()].map((v) => from(v.body.translation()));
   if (Math.min(Infinity, ...own) < from(target.footprint)) return false;
-  const { spot, colours, police, condition } = target.take();
-  garage.hijack(spot, colours, police, condition);
+  const { spot, colours, police, condition, kind } = target.take();
+  garage.hijack(spot, colours, police, condition, kind);
   return true;
 }

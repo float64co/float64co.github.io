@@ -21,6 +21,7 @@ function flyer(name, scene, physics, spawn, { size, mass, tune, camera, help, bu
   const state = { yaw: spawn.yaw ?? 0, pitch: 0, bank: 0, power: 0, parked: false };
   const rotation = new THREE.Quaternion();
   const forward = new THREE.Vector3();
+  let adrift = false; // jumped out of while moving: nothing has stopped it yet
 
   return {
     name, body, mesh, tune, camera, help,
@@ -28,10 +29,15 @@ function flyer(name, scene, physics, spawn, { size, mass, tune, camera, help, bu
     park() {
       Object.assign(state, { parked: true, pitch: 0, bank: 0, power: 0 });
       body.setGravityScale(1, true);
-      body.setLinvel({ x: 0, y: body.linvel().y, z: 0 }, true);
+      const v = body.linvel();
+      if (adrift && Math.hypot(v.x, v.y, v.z) < 1) adrift = false;
+      if (!adrift) body.setLinvel({ x: 0, y: v.y, z: 0 }, true);
       body.setRotation(rotation.setFromAxisAngle({ x: 0, y: 1, z: 0 }, state.yaw), true);
     },
+    // Left in a hurry: it keeps its momentum until it comes to rest.
+    abandon() { adrift = true; },
     drive(input, dt) {
+      adrift = false;
       state.parked = false;
       forward.set(Math.sin(state.yaw), 0, Math.cos(state.yaw));
       control({ input, dt, body, state, tune, forward });

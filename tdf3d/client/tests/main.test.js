@@ -25,6 +25,7 @@ test('the game starts, runs frames and handles getting out, switching and firing
   const canvas = element();
   let loop;
   Object.assign(globalThis, {
+    location: { search: '?map=square' }, // London has its own test
     Audio: class {
       paused = true;
       play() { this.paused = false; return Promise.resolve(); }

@@ -4,7 +4,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { rng } from './city.js';
-import { wallsBetween } from './walls.js';
 import { PLAYER_HP, PUNCH } from './weapons.js';
 import { SUIT } from './suit.js';
 import { runDown } from './knockdown.js';
@@ -52,7 +51,7 @@ const SUIT_RUN = 24;
 const CHARGE = 12;    // metres: in suits, they go for anyone this close
 const FORGET = 150;   // metres: a body further off than this is cleared away
 const HEAL = 5;       // HP a second while nobody is after the player
-const RIDES = ['car', 'helicopter', 'spaceplane']; // what they can get into
+const RIDES = ['car', 'bus', 'helicopter', 'spaceplane']; // what they can get into
 const BOARDING = 2;   // seconds before they are aboard whether or not they got there
 const LOST = 45;      // metres behind: they catch up at once
 const TRACE = 0.05;
@@ -75,7 +74,7 @@ function showThroughWalls(figure, colour) {
   }
 }
 
-export function createSquad(scene, physics, seed = 1) {
+export function createSquad(scene, physics, seed = 1, wallsBetween = () => []) {
   const random = rng(seed ^ 0x5ca1);
   const members = MEMBERS.map((who) => ({
     ...who, actor: null, aboard: false, boarding: 0, cooldown: 0, gunner: null, car: null,
@@ -97,7 +96,7 @@ export function createSquad(scene, physics, seed = 1) {
 
   function make(member, x, z) {
     member.actor = createOfficer(scene, physics, { x, z }, {
-      look: { face: headGeometry(member.person), skin: member.person.skin, top: member.top, bottom: 0x15161a, cap: false },
+      look: { face: headGeometry(member.person), skin: member.person.skin, top: member.top, bottom: 0x15161a },
       solid: false,
     });
     showThroughWalls(member.actor.figure, member.top);
@@ -308,7 +307,7 @@ export function createSquad(scene, physics, seed = 1) {
             continue;
           }
           if (!member.gunner) {
-            member.gunner = createGunner(vehicle, { person: member.person, top: member.top, cap: false },
+            member.gunner = createGunner(vehicle, { person: member.person, top: member.top },
               member.seat, member.side);
             member.car = vehicle;
           }

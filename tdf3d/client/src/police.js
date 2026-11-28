@@ -2,12 +2,12 @@
 // Each carries an officer, who gets out and arrests a stopped player by hand.
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { PITCH, SIZE, rng } from './city.js';
+import { PITCH, rng } from './city.js';
 import { createGroundVehicle } from './ground.js';
 import { createOfficer, nearestOn, separate, sideDoor, beside, pushOut, OFFICER } from './officers.js';
 import { createGunner } from './gunner.js';
-import { wallsBetween } from './walls.js';
-import { POLICE_GUNS, DRAW, COVER, gunFor, hitChance } from './police-guns.js';
+import { EVERY, EYE } from './police-robot.js';
+import { POLICE_GUNS, ARMED_FROM, DRAW, COVER, gunFor, hitChance } from './police-guns.js';
 
 const FOR_LEVEL = [0, 1, 2, 3, 4, 6]; // cars sent for each number of stars
 export const POLICE = { cars: 6, speed: 28, maxCars: 10 };
@@ -30,7 +30,14 @@ const TRACE = 0.06;       // seconds a shot's tracer shows
 const HOSTILE = 4;        // seconds someone counts as attacking after the last of it
 const FORGET = 150;       // metres: someone lying further off than this is cleared away
 const MOST_HUSKS = 8;     // burnt police cars kept about; the oldest goes first
-export const LIVERY = { body: 0x15181d, cabin: 0xf2f2f2 };
+// White with Battenburg markings.
+export const LIVERY = { body: 0xf2f4f6, cabin: 0xf2f4f6, livery: 'police' };
+// At this many stars some come unmarked: plain black, with blue lights tucked
+// into the grille and windows. One in every so many sent is.
+export const UNMARKED = { from: 5, every: 3, paint: { body: 0x0b0c0f, cabin: 0x0b0c0f } };
+// Where those lights sit on the bodywork: [across, up, along].
+export const HIDDEN_BLUES = [[-0.35, 0.1, 2.03], [0.35, 0.1, 2.03], [-0.45, 0.52, 0.72], [0.45, 0.52, 0.72],
+  [-0.45, 0.55, -1.32], [0.45, 0.55, -1.32]];
 const ROAD_HALF = 8;      // this close to a centre line counts as on that road
 
 const line = (v) => Math.round(v / PITCH) * PITCH;
@@ -74,14 +81,14 @@ export function kerbside(p) {
 
 // Controls for one police car. pose and player: { x, z, hx, hz, speed }.
 // others: [{ x, z }] to avoid driving into. memory persists between steps.
-export function chase(pose, player, others, top, memory, dt) {
+export function chase(pose, player, others, top, memory, dt, roads = { waypoint, kerbside }) {
   const away = Math.hypot(player.x - pose.x, player.z - pose.z);
   const lead = Math.min(0.5, away / 60);
   // Someone on foot away from any road is got to by parking at the nearest point
   // of one; the officer walks from there.
-  const parkAt = player.footprint ? null : kerbside(player);
+  const parkAt = player.footprint ? null : roads.kerbside(player);
   const goal = parkAt ?? { x: player.x + player.vx * lead, z: player.z + player.vz * lead };
-  const target = away < 16 && !parkAt ? { ...goal, turn: null } : waypoint(pose, goal);
+  const target = away < 16 && !parkAt ? { ...goal, turn: null } : roads.waypoint(pose, goal);
   const tx = target.x - pose.x;
   const tz = target.z - pose.z;
   // Positive angle: the target is to the left.
@@ -146,7 +153,9 @@ export function soar(pose, target, blocked) {
   };
 }
 
-export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) {
+// map: where this is being played (see maps/).
+export function createPolice(scene, physics, { footprint, overlaps }, seed = 1, map) {
+  const wallsBetween = map.walls;
   const random = rng(seed ^ 0x911);
   const units = []; // { car, memory, flipped, rammed, idle }
   const strays = []; // { officer }: those whose car has been taken or wrecked
@@ -165,23 +174,33 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
   const bar = new THREE.BoxGeometry(0.6, 0.18, 0.35);
   const bulb = new THREE.BoxGeometry(0.35, 0.2, 0.06);
 
-  function add(spot) {
-    const car = createGroundVehicle('car', scene, physics, spot, LIVERY);
+  let fielded = 0; // officers sent so far: every so many is a robot
+  let sentAtTop = 0; // cars sent while at five stars
+  const small = new THREE.BoxGeometry(0.16, 0.07, 0.05);
+
+  function add(spot, level, after = 'player') {
+    const robot = ++fielded % EVERY === 0;
+    const unmarked = level >= UNMARKED.from && sentAtTop++ % UNMARKED.every === 0;
+    const car = createGroundVehicle('car', scene, physics, spot, unmarked ? UNMARKED.paint : LIVERY);
     const place = (geometry, material, x, y, z) => {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(x, y, z);
-      car.mesh.add(mesh);
+      car.model.add(mesh); // so that it banks and tips with the bodywork
       return mesh;
     };
-    place(bar, flat.red, -0.35, 1.2, -0.3);
-    place(bar, flat.blue, 0.35, 1.2, -0.3);
+    if (unmarked) {
+      for (const [x, y, z] of HIDDEN_BLUES) place(small, x < 0 ? flat.red : flat.blue, x, y, z);
+    } else {
+      place(bar, flat.red, -0.35, 1.2, -0.3);
+      place(bar, flat.blue, 0.35, 1.2, -0.3);
+    }
     const lamps = [-0.65, 0.65].flatMap((x) => [
       place(bulb, lamp.white, x, 0.05, 2.02), place(bulb, lamp.tail, x, 0.05, -2.02),
     ]);
     car.tune.top = settings.speed;
     car.sync();
     // officer is null while they are in the car.
-    units.push({ car, lamps, officer: null, memory: {}, flipped: 0, rammed: 0, idle: 0, still: 0 });
+    units.push({ car, lamps, robot, unmarked, after, officer: null, memory: {}, flipped: 0, rammed: 0, idle: 0, still: 0 });
   }
   function remove(index) {
     units[index].officer?.dispose();
@@ -227,7 +246,7 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
     const gun = officer.weapon;
     const from = { x: officer.x, y: 1.35 + officer.lift, z: officer.z };
     const gapTo = (o) => Math.hypot(o.x - from.x, o.y - from.y, o.z - from.z);
-    const friend = friends.filter((o) => gapTo(o) < gapTo(player)).sort((a, b) => gapTo(a) - gapTo(b))
+    const friend = (player.gang ? [] : friends).filter((o) => gapTo(o) < gapTo(player)).sort((a, b) => gapTo(a) - gapTo(b))
       .find((o) => inSight(from, o, player.body));
     const to = friend ? { x: friend.x, y: friend.y, z: friend.z }
       : { x: player.x, y: player.y + (player.footprint ? 0.5 : 0.3), z: player.z };
@@ -255,10 +274,17 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
       if (hit) friend.hurt(POLICE_GUNS[gun].damage);
       return 0;
     }
+    if (player.gang) {
+      if (hit) player.hurt(POLICE_GUNS[gun].damage, { x: Math.sin(officer.yaw), z: Math.cos(officer.yaw) });
+      return 0;
+    }
     return hit ? POLICE_GUNS[gun].damage * (player.footprint ? COVER : 1) : 0;
   }
   const fired = []; // where shots came from during this step
   let pulled = null; // set when an officer drags the player out
+  // An officer from this unit, after whoever the unit is after.
+  const crew = (unit, spot) => Object.assign(
+    createOfficer(scene, physics, spot, { robot: unit.robot }), { after: unit.after });
   const officers = () => [...units, ...strays].map((u) => u.officer).filter(Boolean);
 
   // Beside the driver's door, on whichever side is nearer to (x, z).
@@ -277,7 +303,7 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
       return 0;
     }
     if (!unit.gunner) {
-      unit.gunner = createGunner(unit.car);
+      unit.gunner = createGunner(unit.car, null, 0.35, null, unit.robot);
       unit.shooter = { cooldown: DRAW, lift: 0 };
     }
     const target = new THREE.Vector3(player.x, player.y + (player.footprint ? 0.5 : 0.3), player.z);
@@ -301,7 +327,7 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
   function wound(unit, amount, point, dir) {
     unit.gunnerHp = Math.max(0, (unit.gunnerHp ?? OFFICER.hp) - amount);
     if (unit.gunnerHp) return unit.gunnerHp;
-    const officer = createOfficer(scene, physics,
+    const officer = crew(unit,
       { x: point.x, z: point.z, altitude: Math.max(0, point.y - 1.2), yaw: Math.atan2(dir.x, dir.z) });
     const v = unit.car.body.linvel();
     officer.hurt(Infinity, v.x + dir.x * 3, v.z + dir.z * 3);
@@ -390,6 +416,7 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
     }
     officer.pulling = 0;
     officer.held = speed < SLOW ? officer.held + dt : 0;
+    if (player.gang && officer.held >= HELD) player.arrest();
     return 0;
   }
 
@@ -397,15 +424,9 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
   // A stretch of road out of the player's immediate surroundings, clear of cars.
   function findSpot(player, others) {
     for (let attempt = 0; attempt < 8; attempt++) {
-      const distance = SPAWN[0] + random() * (SPAWN[1] - SPAWN[0]);
-      const sign = random() < 0.5 ? -1 : 1;
-      const vertical = random() < 0.5;
-      const x = vertical ? line(player.x) : player.x + sign * distance;
-      const z = vertical ? player.z + sign * distance : line(player.z);
-      if (Math.max(Math.abs(x), Math.abs(z)) > SIZE / 2 - PITCH) continue;
-      if (others.some((o) => Math.hypot(o.x - x, o.z - z) < 9)) continue;
-      const yaw = vertical ? (sign > 0 ? Math.PI : 0) : (sign > 0 ? -Math.PI / 2 : Math.PI / 2);
-      return { x, y: 0.8, z, yaw };
+      const spot = map.roads.spawn(player, SPAWN[0] + random() * (SPAWN[1] - SPAWN[0]), random);
+      if (!spot || others.some((o) => Math.hypot(o.x - spot.x, o.z - spot.z) < 9)) continue;
+      return spot;
     }
     return null;
   }
@@ -419,23 +440,38 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
     clear,
     officers,
     // How close to being arrested, from 0 to 1.
-    get arrest() { return Math.min(1, Math.max(0, ...officers().map((o) => o.held)) / HELD); },
+    get arrest() { return Math.min(1, Math.max(0, ...officers().filter((o) => o.after !== 'gang').map((o) => o.held)) / HELD); },
     // How close to being dragged out of a vehicle, from 0 to 1.
     get pulling() { return Math.min(1, Math.max(0, ...officers().map((o) => o.pulling)) / PULL); },
     // player: { x, y, z, vx, vz, footprint (or null on foot) }. others: [{ x, z }].
     // vehicles: footprints of everything an officer has to walk round.
     // player.body is the player's rigid body, which does not shield them.
     // player.parts, if given, are points along them when they are on the ground.
+    // gang: { level, suspects: [{ x, y, z, vx, vz, gang: true, hurt(amount, dir),
+    // arrest() }] }, others wanted, whom some of the police go after instead.
     // Call before physics.step(). Returns { seen, rammed, busted, damage, shots,
-    // pulled }: pulled is { spot, away } if the player is being dragged out.
-    update(player, level, others, vehicles, dt, allies = []) {
+    // pulled, gangSeen }: pulled is { spot, away } if the player is being dragged out.
+    update(player, level, others, vehicles, dt, allies = [], gang = { level: 0, suspects: [] }) {
       friends = allies;
-      const result = { seen: false, rammed: false, busted: false, damage: 0, shots: fired };
+      const result = { seen: false, rammed: false, busted: false, damage: 0, shots: fired, gangSeen: false };
       fired.length = 0;
       pulled = null;
       for (const one of [...officers(), ...units.map((u) => u.shooter).filter(Boolean)])
         if (one.hostile > 0) one.hostile -= dt;
-      const wanted = settings.enabled ? Math.min(FOR_LEVEL[level], settings.cars) : 0;
+      const gangLevel = gang.suspects.length ? gang.level : 0;
+      // Cars for each: the gang never gets more than half of all there may be.
+      const wanted = {
+        player: settings.enabled ? Math.min(FOR_LEVEL[level], settings.cars) : 0,
+        gang: settings.enabled ? Math.min(FOR_LEVEL[gangLevel], Math.ceil(settings.cars / 2)) : 0,
+      };
+      const levelOf = (one) => (one.after === 'gang' ? gangLevel : level);
+      // Who this unit or officer is after, as seen from `from`, and how badly.
+      const quarryOf = (one, from) => {
+        if (one.after !== 'gang') return [player, level];
+        const [nearest] = [...gang.suspects].sort((a, b) => Math.hypot(a.x - from.x, a.z - from.z)
+          - Math.hypot(b.x - from.x, b.z - from.z));
+        return nearest ? [nearest, gangLevel] : [player, 0];
+      };
       wait -= dt;
       // The officer abandons a car that catches fire.
       for (let n = units.length - 1; n >= 0; n--) {
@@ -444,7 +480,7 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
         const f = footprint(unit.car.body);
         // One shot out of the sky has nobody getting out of it.
         const officer = unit.officer
-          ?? (f.y < 3 ? createOfficer(scene, physics, door(f, player.x, player.z)) : null);
+          ?? (f.y < 3 ? crew(unit, door(f, player.x, player.z)) : null);
         if (officer) strays.push({ officer });
         stow(unit);
         husks.push(unit.car);
@@ -460,7 +496,7 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
         husks[n].dispose();
         husks.splice(n, 1);
       }
-      const manned = () => units.filter((u) => !u.officer?.dead).length;
+      const manned = (after) => units.filter((u) => u.after === after && !u.officer?.dead).length;
       for (let n = units.length - 1; n >= 0; n--) {
         const unit = units[n];
         const { car } = unit;
@@ -472,16 +508,20 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
           continue;
         const q = car.body.rotation();
         unit.flipped = 1 - 2 * (q.x * q.x + q.z * q.z) < 0.4 ? unit.flipped + dt : 0;
-        unit.idle = level ? 0 : unit.idle + dt;
+        const heat = levelOf(unit);
+        unit.idle = heat ? 0 : unit.idle + dt;
         if (!settings.enabled || away > GONE || p.y < -10 || unit.flipped > 3
-          || (!level && (away > 50 || unit.idle > 6)) || (level && !unit.officer?.dead && manned() > wanted))
+          || (!heat && (away > 50 || unit.idle > 6))
+          || (heat && !unit.officer?.dead && manned(unit.after) > wanted[unit.after]))
           remove(n);
       }
       // A car whose officer is dead is no further use, and another is sent.
-      if (manned() < wanted && wait <= 0) {
-        const spot = findSpot(player, [...others, ...units.map((u) => u.car.body.translation())]);
+      for (const after of ['player', 'gang']) {
+        if (manned(after) >= wanted[after] || wait > 0) continue;
+        const about = after === 'gang' ? gang.suspects[0] : player;
+        const spot = findSpot(about, [...others, ...units.map((u) => u.car.body.translation())]);
         if (spot) {
-          add(spot);
+          add(spot, levelOf({ after }), after);
           wait = 2;
         }
       }
@@ -489,7 +529,7 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
       for (let n = strays.length - 1; n >= 0; n--) {
         const { officer } = strays[n];
         const away = Math.hypot(officer.x - player.x, officer.z - player.z);
-        if (away > FORGET || (!level && !officer.down && away > 50)) {
+        if (away > FORGET || (!levelOf(officer) && !officer.down && away > 50)) {
           officer.dispose();
           strays.splice(n, 1);
         }
@@ -502,42 +542,46 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
       for (const unit of units) {
         const { car } = unit;
         const f = footprint(car.body);
+        const hunting = unit.after === 'gang';
+        const [quarry, stars] = quarryOf(unit, unit.officer ?? f);
+        // The gang carry guns, so officers sent after them do too.
+        const arms = hunting && stars ? Math.max(stars, ARMED_FROM) : stars;
         const pose = { x: f.x, z: f.z, hx: f.hx, hz: f.hz, speed: f.vx * f.hx + f.vz * f.hz };
-        const away = Math.hypot(f.x - player.x, f.z - player.z);
+        const away = Math.hypot(f.x - quarry.x, f.z - quarry.z);
         car.tune.top = settings.speed;
         const { officer } = unit;
         const eyes = officer ?? f;
-        const up = !officer && player.y > AIRBORNE;
-        if (level && !officer?.dead && (player.y < REACH_UP || car.flying)
-          && Math.hypot(eyes.x - player.x, car.flying ? f.y - player.y : 0, eyes.z - player.z) < SIGHT)
-          result.seen = true;
+        const up = !officer && quarry.y > AIRBORNE;
+        if (stars && !officer?.dead && (quarry.y < REACH_UP || car.flying)
+          && Math.hypot(eyes.x - quarry.x, car.flying ? f.y - quarry.y : 0, eyes.z - quarry.z) < SIGHT)
+          result[hunting ? 'gangSeen' : 'seen'] = true;
 
         // Take off after someone in the air, and come down when they do.
-        if (level && up) car.setFlying(true);
+        if (stars && up) car.setFlying(true);
         if (car.flying) {
-          const road = Math.min(Math.abs(f.x - line(f.x)), Math.abs(f.z - line(f.z)));
-          let target = player;
-          if (!level || !up) {
+          const street = map.roads.nearest(f);
+          const road = street.distance;
+          let target = quarry;
+          if (!stars || !up) {
             // Land, on a road rather than a roof.
-            const alongZ = Math.abs(f.x - line(f.x)) < Math.abs(f.z - line(f.z));
-            const beside = Math.hypot(player.x - f.x, player.z - f.z);
+            const beside = Math.hypot(quarry.x - f.x, quarry.z - f.z);
             const here = { x: f.x, y: -5, z: f.z, vx: 0, vz: 0 }; // straight down
             if (road >= 5) {
-              target = { x: alongZ ? line(f.x) : f.x, y: f.y, z: alongZ ? f.z : line(f.z), vx: 0, vz: 0, stand: 1 };
-            } else if (beside < 8 && level) {
+              target = { x: street.x, y: f.y, z: street.z, vx: 0, vz: 0, stand: 1 };
+            } else if (beside < 8 && stars) {
               // Not on top of them: a little way along the road.
-              const way = (alongZ ? f.z - player.z : f.x - player.x) < 0 ? -1 : 1;
-              target = { x: alongZ ? f.x : f.x + way * 12, y: f.y, z: alongZ ? f.z + way * 12 : f.z, vx: 0, vz: 0, stand: 1 };
-            } else target = beside < 30 || !level ? here : { ...player, y: f.y };
+              const way = (f.x - quarry.x) * street.hx + (f.z - quarry.z) * street.hz < 0 ? -1 : 1;
+              target = { x: f.x + street.hx * way * 12, y: f.y, z: f.z + street.hz * way * 12, vx: 0, vz: 0, stand: 1 };
+            } else target = beside < 30 || !stars ? here : { ...quarry, y: f.y };
             // Near enough the ground and clear of them: cut the engines.
-            if (road < 5 && f.y < 3 && (beside >= 6 || !level)) car.setFlying(false);
+            if (road < 5 && f.y < 3 && (beside >= 6 || !stars)) car.setFlying(false);
           }
           if (car.flying) {
             const ahead = physics.castRay(new RAPIER.Ray({ x: f.x + f.hx * 2.5, y: f.y, z: f.z + f.hz * 2.5 },
               { x: f.hx, y: 0, z: f.hz }), 25, true,
             RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
             car.drive(soar({ ...pose, y: f.y }, target, Boolean(ahead)), dt);
-            if (level && !officer) result.damage += gunnery(unit, f, player, level, dt);
+            if (stars && !officer) result.damage += gunnery(unit, f, quarry, arms, dt);
             else stow(unit);
             continue;
           }
@@ -546,20 +590,20 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
         stow(unit); // nobody leans out of a car on the ground
         // Stop, get out and walk once there is somebody to walk up to.
         unit.still = Math.abs(pose.speed) < 1 ? unit.still + dt : 0;
-        const slow = Math.hypot(player.vx, player.vz) < SLOW && player.y < 4;
+        const slow = Math.hypot(quarry.vx, quarry.vz) < SLOW && quarry.y < 4;
         const parkedUp = slow && f.y < 3 && Math.abs(pose.speed) < 1.5
           && (away < GET_OUT || (away < STUCK_OUT && unit.still > 2.5));
         // Someone running can be shot at, so armed officers get out for that too.
-        const gunning = settings.guns && gunFor(level) && !player.footprint && player.y < 4
+        const gunning = settings.guns && gunFor(arms) && !quarry.footprint && quarry.y < 4
           && away < OPEN_FIRE && Math.abs(pose.speed) < 6;
-        if (level && !officer && (parkedUp || gunning)) {
-          const spot = door(f, player.x, player.z);
+        if (stars && !officer && (parkedUp || gunning)) {
+          const spot = door(f, quarry.x, quarry.z);
           pushOut(spot, wallsBetween(spot, spot, 2)); // not into a wall beside the car
-          unit.officer = createOfficer(scene, physics, { ...spot, yaw: Math.atan2(f.hx, f.hz) });
+          unit.officer = crew(unit, { ...spot, yaw: Math.atan2(f.hx, f.hz) });
           unit.officer.cooldown = DRAW;
         }
-        if (unit.officer) result.damage += onFoot(unit, f, player, level, boxes, dt);
-        if (unit.officer || !level) {
+        if (unit.officer) result.damage += onFoot(unit, f, quarry, arms, boxes, dt);
+        if (unit.officer || !stars) {
           car.drive({ throttle: 0, steer: 0, brake: true }, dt);
         } else {
           const obstacles = [
@@ -567,7 +611,7 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
             ...units.filter((u) => u !== unit).map((u) => u.car.body.translation()),
             ...officers(),
           ];
-          car.drive(chase(pose, player, obstacles, settings.speed, unit.memory, dt), dt);
+          car.drive(chase(pose, quarry, obstacles, settings.speed, unit.memory, dt, map.roads), dt);
         }
 
         // Did the player drive into them?
@@ -580,12 +624,16 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
         }
       }
 
-      for (const stray of strays) result.damage += onFoot(stray, null, player, level, boxes, dt);
+      for (const stray of strays) {
+        const [quarry, stars] = quarryOf(stray.officer, stray.officer);
+        const arms = stray.officer.after === 'gang' && stars ? Math.max(stars, ARMED_FROM) : stars;
+        result.damage += onFoot(stray, null, quarry, arms, boxes, dt);
+      }
       // On foot, the player takes up room; lying down, along their whole length.
       // Making room must not push anyone into a wall either.
       separate(officers(), [...boxes, ...officers().flatMap((o) => wallsBetween(o, o, 2))],
         player.footprint ? [] : player.parts ?? [player]);
-      result.busted = officers().some((o) => o.held >= HELD);
+      result.busted = officers().some((o) => o.after !== 'gang' && o.held >= HELD);
       result.pulled = pulled;
       return result;
     },
@@ -598,7 +646,7 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
       let { officer } = unit;
       if (!officer) {
         // They were at the wheel: out of the driver's door and on to the road.
-        officer = createOfficer(scene, physics, { ...door(f, at.x, at.z), yaw: Math.atan2(f.hx, f.hz) });
+        officer = crew(unit, { ...door(f, at.x, at.z), yaw: Math.atan2(f.hx, f.hz) });
         officer.knock((officer.x - f.x) * 1.5, (officer.z - f.z) * 1.5);
         officer.draw();
       }
@@ -619,11 +667,11 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
     // Everyone who has lately aimed at the player or laid hands on them:
     // { x, y, z, shooting, hurt(amount, dir) -> their HP }.
     attackers() {
-      const afoot = officers().filter((o) => !o.dead && !o.down && o.hostile > 0).map((o) => ({
+      const afoot = officers().filter((o) => o.after !== 'gang' && !o.dead && !o.down && o.hostile > 0).map((o) => ({
         x: o.x, y: 1.2 + o.lift, z: o.z, shooting: Boolean(o.shooting),
         hurt: (amount, dir, speed = 3) => o.hurt(amount, dir.x * speed, dir.z * speed),
       }));
-      const aloft = units.filter((u) => u.gunner && u.shooter.hostile > 0).map((u) => {
+      const aloft = units.filter((u) => u.after !== 'gang' && u.gunner && u.shooter.hostile > 0).map((u) => {
         u.car.mesh.updateWorldMatrix(true, true);
         const at = u.gunner.head.getWorldPosition(new THREE.Vector3());
         return {
@@ -633,6 +681,10 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
       });
       return [...afoot, ...aloft];
     },
+    // Officers on foot who are after the gang, for the gang to shoot back at.
+    responders: () => officers().filter((o) => o.after === 'gang' && !o.dead && !o.down).map((o) => ({
+      x: o.x, y: 1.2, z: o.z, vx: 0, vz: 0, hurt: (amount, dir) => o.hurt(amount, dir.x * 3, dir.z * 3),
+    })),
     // Is this collider part of a police car?
     owns: (collider) => units.some((u) => u.car.body.handle === collider?.parent()?.handle),
     // A shot that struck `collider` at height y. Returns { hp } if it was an officer.
@@ -663,14 +715,43 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1) 
       clock += dt;
       fade(dt);
       const phase = Math.floor(clock * 4) % 2;
-      flat.red.color.set(phase ? 0xff1030 : 0x40060e);
-      flat.blue.color.set(phase ? 0x06103a : 0x2060ff);
+      // Blue only, flashing side to side.
+      flat.red.color.set(phase ? 0x2f7bff : 0x06103a);
+      flat.blue.color.set(phase ? 0x06103a : 0x2f7bff);
       for (const { officer } of strays) officer.draw();
       for (const car of husks) car.sync();
       for (const unit of units) {
         unit.officer?.draw();
         unit.car.sync();
         for (const mesh of unit.lamps) mesh.visible = night;
+      }
+    },
+    // Everything on the police cars that shines, for the glow around it:
+    // visit(point, colour, size, (fx, fz)). Call after draw().
+    glows(night, visit) {
+      const point = new THREE.Vector3();
+      const ahead = new THREE.Vector3();
+      for (const officer of [...units.map((u) => u.officer), ...units.map((u) => u.gunner), ...strays.map((s) => s.officer)]) {
+        const eye = officer?.robot && !officer.dead && (officer.head ?? officer.figure)?.getObjectByName('eye');
+        if (!eye) continue;
+        eye.updateWorldMatrix(true, false);
+        ahead.set(0, 0, 1).transformDirection(eye.matrixWorld);
+        visit(eye.localToWorld(point.set(0, EYE.y, EYE.z)), 0xffe9a0, night ? 0.7 : 0.35, ahead.x, ahead.z);
+      }
+      for (const { car, unmarked } of units) {
+        car.mesh.updateWorldMatrix(true, true);
+        const blues = unmarked ? HIDDEN_BLUES : [[-0.35, 1.3, -0.3], [0.35, 1.3, -0.3]];
+        for (const [x, y, z] of blues) {
+          // Only the side that is flashing just now.
+          if ((x < 0 ? flat.red : flat.blue).color.b < 0.5) continue;
+          visit(car.model.localToWorld(point.set(x, y, z)), 0x2f7bff, (night ? 4 : 2.2) * (unmarked ? 0.45 : 1));
+        }
+        if (!night) continue;
+        ahead.set(0, 0, 1).transformDirection(car.model.matrixWorld);
+        for (const x of [-0.65, 0.65]) {
+          visit(car.model.localToWorld(point.set(x, 0.05, 2.05)), 0xfff4d0, 1.6, ahead.x, ahead.z);
+          visit(car.model.localToWorld(point.set(x, 0.05, -2.05)), 0xff2a20, 1.1, -ahead.x, -ahead.z);
+        }
       }
     },
     clearNear(position, radius = 10) {

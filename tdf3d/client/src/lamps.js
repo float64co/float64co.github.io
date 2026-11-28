@@ -2,8 +2,7 @@
 // throws a patch of light on the ground: far too many to give each a real light.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PITCH } from './city.js';
-import { LAMP_PARTS, lampPlace, lampKey, hasLamp } from './poles.js';
+import { LAMP_PARTS } from './poles.js';
 
 const SHINING = 0xffe9a8;
 const UNLIT = 0x8d9096;
@@ -20,8 +19,8 @@ function pool() {
   return geometry.translate(0, 0.12, 0); // just above the pavements
 }
 
-export function createLamps(scene, poles, reach) {
-  const most = Math.ceil(Math.PI * (reach / PITCH + 2) ** 2) * 4;
+export function createLamps(scene, poles, reach, furniture) {
+  const most = furniture.most(reach);
   const box = ({ half: [w, h, d], x = 0, y }) => new THREE.BoxGeometry(w * 2, h * 2, d * 2).translate(x, y, 0);
   function instances(geometry, material) {
     const mesh = new THREE.InstancedMesh(geometry, material, most);
@@ -46,6 +45,7 @@ export function createLamps(scene, poles, reach) {
   const unit = new THREE.Vector3(1, 1, 1);
   const colour = new THREE.Color();
   let drawn = '';
+  const shining = []; // where each lit lamp's head is
 
   function finish(mesh, count) {
     mesh.count = count;
@@ -55,40 +55,38 @@ export function createLamps(scene, poles, reach) {
 
   return {
     posts, heads, pools,
+    shining,
     draw(focus, radius, night) {
       // They only move when knocked down, so mostly there is nothing to redo.
       const key = `${Math.round(focus.x / 10)},${Math.round(focus.z / 10)},${radius},${night}`;
       if (key === drawn && !poles.down.size) return;
       drawn = poles.down.size ? '' : key;
 
-      const ci = Math.round(focus.x / PITCH);
-      const cj = Math.round(focus.z / PITCH);
-      const span = Math.ceil(radius / PITCH) + 1;
       let n = 0;
       let lit = 0;
-      for (let i = ci - span; i <= ci + span; i++)
-        for (let j = cj - span; j <= cj + span; j++)
-          for (let k = 0; k < 4; k++) {
-            if (!hasLamp(i, j, k)) continue;
-            const place = lampPlace(i, j, k);
-            if (n >= most || Math.hypot(place.x - focus.x, place.z - focus.z) > radius) continue;
-            const fallen = poles.down.get(lampKey(i, j, k));
-            if (fallen) {
-              position.copy(fallen.position);
-              rotation.copy(fallen.rotation);
-            } else {
-              position.set(place.x, 0, place.z);
-              rotation.setFromAxisAngle(up, place.yaw);
-            }
-            matrix.compose(position, rotation, unit);
-            posts.setMatrixAt(n, matrix);
-            heads.setMatrixAt(n, matrix);
-            heads.setColorAt(n, colour.set(fallen ? BROKEN : night ? SHINING : UNLIT));
-            n++;
-            if (!night || fallen) continue;
-            position.set(place.x + Math.cos(place.yaw) * head.x, 0, place.z - Math.sin(place.yaw) * head.x);
-            pools.setMatrixAt(lit++, matrix.compose(position, straight, unit));
-          }
+      shining.length = 0;
+      for (const place of furniture.within(focus, radius, 'lamp')) {
+        if (n >= most) break;
+        const fallen = poles.down.get(place.key);
+        if (fallen) {
+          position.copy(fallen.position);
+          rotation.copy(fallen.rotation);
+        } else {
+          position.set(place.x, 0, place.z);
+          rotation.setFromAxisAngle(up, place.yaw);
+        }
+        matrix.compose(position, rotation, unit);
+        posts.setMatrixAt(n, matrix);
+        heads.setMatrixAt(n, matrix);
+        heads.setColorAt(n, colour.set(fallen ? BROKEN : night ? SHINING : UNLIT));
+        n++;
+        if (!night || fallen) continue;
+        shining.push({
+          x: place.x + Math.cos(place.yaw) * head.x, y: head.y, z: place.z - Math.sin(place.yaw) * head.x,
+        });
+        position.set(place.x + Math.cos(place.yaw) * head.x, 0, place.z - Math.sin(place.yaw) * head.x);
+        pools.setMatrixAt(lit++, matrix.compose(position, straight, unit));
+      }
       finish(posts, n);
       finish(heads, n);
       finish(pools, lit);

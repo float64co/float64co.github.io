@@ -104,12 +104,13 @@ for (const name of VEHICLES) {
   });
 }
 
-test('cannot get out while moving or hovering', () => {
+test('a moving car must be stopped first, but a hovering helicopter can be jumped from', () => {
   const car = setup('car');
   car.run(2, { throttle: 1 });
   assert.equal(car.garage.toggle(), 'Stop before getting out');
   const heli = setup('helicopter');
   heli.run(3, { brake: true });
   heli.run(3);
-  assert.equal(heli.garage.toggle(), 'Land before getting out');
+  assert.equal(heli.garage.toggle(), null);
+  assert.equal(heli.garage.current.name, 'on foot');
 });

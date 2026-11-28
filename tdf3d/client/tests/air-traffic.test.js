@@ -228,3 +228,34 @@ test('misses go past them', () => {
   const head = unit.gunner.head.getWorldPosition(new THREE.Vector3());
   assert.equal(unit.gunner.hit({ x: head.x, y: head.y + 2, z: head.z - 5 }, { x: 0, y: 0, z: 1 }, 20), null);
 });
+
+test('police lights and lamps stay with the roof as a flying car banks and tips', () => {
+  const { r } = airChase(1);
+  const stolen = createGarage(new THREE.Scene(), r.physics, { x: 40, y: 1.5, z: 30 });
+  assert.equal(stolen.toggle(), null);
+  stolen.hijack({ x: 50, y: 0.9, z: 30, yaw: 0 }, undefined, true);
+  const cars = [r.traffic.police.units[0].car, stolen.current];
+  for (const car of cars) {
+    car.setFlying(true);
+    // Everything small and box-shaped fixed above or on the body.
+    const fittings = [];
+    car.mesh.traverse((o) => {
+      if (o.isMesh && o.geometry.parameters?.width <= 0.6 && o.geometry.parameters?.height <= 0.2) fittings.push(o);
+    });
+    assert.ok(fittings.length >= 2, `${fittings.length}`);
+    const places = () => {
+      car.mesh.updateWorldMatrix(true, true);
+      // Where each is as seen from the bodywork.
+      return fittings.map((o) => car.model.worldToLocal(o.getWorldPosition(new THREE.Vector3())));
+    };
+    car.sync();
+    const level = places();
+    for (let i = 0; i < 90; i++) {
+      car.drive({ throttle: 1, steer: 1, brake: false }, DT);
+      r.physics.step();
+    }
+    car.sync();
+    assert.ok(Math.abs(car.model.rotation.z) > 0.1 && Math.abs(car.model.rotation.x) > 0.1, 'not banking');
+    places().forEach((p, n) => assert.ok(p.distanceTo(level[n]) < 1e-6, `fitting ${n} stayed behind`));
+  }
+});

@@ -5,6 +5,7 @@ import { material, part, makeBody } from './parts.js';
 import { headGeometry, headMaterial } from './head.js';
 import { createCarBody } from './carbody.js';
 import { createCondition } from './damage.js';
+import { createBusBody, BUS_DAMAGE } from './london.js';
 import { AIR_TUNES } from './air.js';
 
 // A car in flight handles as the helicopter does.
@@ -19,6 +20,14 @@ const SPECS = {
     tune: { engine: 3500, brake: 60, steer: 0.7, falloff: 40, grip: 3, top: 45 },
     mass: 1200, inertia: [1700, 1900, 600], size: [2, 0.8, 4],
     track: 0.9, axle: 1.4, radius: 0.35, stiffness: 28, drag: 4, camera: { back: 10, up: 5 },
+  },
+  // size is the whole body; ride is how high its middle sits. mount is where the
+  // wheels hang from, hover and fold apply in flight.
+  bus: {
+    tune: { engine: 14000, brake: 330, steer: 0.55, falloff: 25, grip: 3, top: 25 },
+    mass: 7000, inertia: [62000, 64000, 12000], size: [2.3, 3.4, 10],
+    track: 1.05, axle: 3.3, radius: 0.5, stiffness: 28, drag: 25, camera: { back: 20, up: 8 },
+    ride: 2.2, mount: -1.35, hover: 2.6, fold: -1.85, tilt: 0.35, // too long to dip much
   },
   motorbike: {
     tune: { engine: 1100, brake: 12, steer: 0.55, falloff: 25, grip: 3, top: 55 },
@@ -45,6 +54,13 @@ function look(name, group, colours = {}) {
     group.add(shell.group);
     return shell;
   }
+  if (name === 'bus') {
+    // Its body is modelled from the ground; the physics body's origin is above it.
+    const shell = createBusBody({ wheels: false });
+    shell.group.position.y = -SPECS.bus.ride;
+    group.add(shell.group);
+    return shell;
+  }
   const frame = material(name === 'motorbike' ? 0xf4a000 : 0x1565c0);
   const [w, h, d] = name === 'motorbike' ? [0.4, 0.4, 1.3] : [0.08, 0.08, 1.2];
   part(group, new THREE.BoxGeometry(w, h, d), frame, 0, 0, 0);
@@ -58,9 +74,14 @@ function look(name, group, colours = {}) {
 export function createGroundVehicle(name, scene, physics, spawn, colours) {
   const spec = SPECS[name];
   const tune = { ...spec.tune };
-  const twoWheeled = name !== 'car';
-  const body = makeBody(physics, spawn, spec.size, spec.mass, spec.inertia, -spec.size[1] / 2);
+  const twoWheeled = name === 'motorbike' || name === 'bicycle';
+  const mount = spec.mount ?? -0.2;
+  const hover = spec.hover ?? HOVER;
+  const fold = spec.fold ?? -0.55;
+  const body = makeBody(physics, spec.ride && spawn.y < spec.ride ? { ...spawn, y: spec.ride } : spawn,
+    spec.size, spec.mass, spec.inertia, -spec.size[1] / 2);
 
+  body.userData = { halfL: spec.size[2] / 2, halfW: spec.size[0] / 2 };
   const vehicle = physics.createVehicleController(body);
   vehicle.indexUpAxis = 1;
   vehicle.setIndexForwardAxis = 2; // Rapier's JS API really does name the setter this way
@@ -71,17 +92,20 @@ export function createGroundVehicle(name, scene, physics, spawn, colours) {
   const model = new THREE.Group(); // leans independently of the physics body
   mesh.add(model);
   const shell = look(name, model, colours);
-  // Only cars can be damaged.
-  const condition = name === 'car' ? createCondition() : null;
+  // Cars and buses can be damaged.
+  const condition = name === 'car' ? createCondition() : name === 'bus' ? createCondition(BUS_DAMAGE) : null;
 
-  const thickness = name === 'car' ? 0.35 : name === 'motorbike' ? 0.18 : 0.06;
-  const tyre = new THREE.CylinderGeometry(0.4, 0.4, thickness, 16).rotateZ(Math.PI / 2);
+  const thickness = name === 'car' || name === 'bus' ? 0.35 : name === 'motorbike' ? 0.18 : 0.06;
+  const size = name === 'bus' ? spec.radius : 0.4;
+  const tyre = new THREE.CylinderGeometry(size, size, thickness, 16).rotateZ(Math.PI / 2);
   const rubber = material(0x111111);
   places.forEach(([x, z], i) => {
-    vehicle.addWheel({ x, y: -0.2, z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, 0.35, spec.radius);
+    vehicle.addWheel({ x, y: mount, z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, 0.35, spec.radius);
     vehicle.setWheelSuspensionStiffness(i, spec.stiffness);
     vehicle.setWheelSuspensionCompression(i, 3);
     vehicle.setWheelSuspensionRelaxation(i, 4);
+    // The springs are limited to 6 kN unless told otherwise: too little for a bus.
+    if (spec.mass > 2000) vehicle.setWheelMaxSuspensionForce(i, spec.mass * 9.81);
   });
   const hub = new THREE.CylinderGeometry(0.19, 0.19, 0.03, 12).rotateZ(Math.PI / 2);
   const chrome = material(0xc9ced4);
@@ -90,7 +114,7 @@ export function createGroundVehicle(name, scene, physics, spawn, colours) {
       const wheel = part(model, tyre, rubber, x, 0, z);
       wheel.rotation.order = 'YXZ';
       // A hubcap on the outside of each of a car's wheels.
-      const cap = name === 'car' ? part(wheel, hub, chrome, Math.sign(x) * (thickness / 2 + 0.01), 0, 0) : null;
+      const cap = !twoWheeled ? part(wheel, hub, chrome, Math.sign(x) * (thickness / 2 + 0.01), 0, 0) : null;
       return { wheel, cap, x, z, index };
     });
   scene.add(mesh);
@@ -137,7 +161,7 @@ export function createGroundVehicle(name, scene, physics, spawn, colours) {
     const wanted = throttle * FLIGHT.top;
     let rise = lift * FLIGHT.climb;
     // Never lower than a hover, nor higher than the other aircraft.
-    if (y < HOVER) rise = Math.max(rise, (HOVER - y) * 4);
+    if (y < hover) rise = Math.max(rise, (hover - y) * 4);
     if (y > CEILING) rise = Math.min(rise, 0);
     body.setLinvel({
       x: v.x + (Math.sin(yaw) * wanted - v.x) * ease,
@@ -169,7 +193,8 @@ export function createGroundVehicle(name, scene, physics, spawn, colours) {
       if (i < 2) vehicle.setWheelSteering(i, angle);
       else vehicle.setWheelEngineForce(i, force);
     }
-    vehicle.updateVehicle(dt);
+    // Wheels ride on solid things only, not on people's hit boxes.
+    vehicle.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
 
     if (twoWheeled) {
       // Balance aid: steer the roll rate towards level.
@@ -187,7 +212,8 @@ export function createGroundVehicle(name, scene, physics, spawn, colours) {
     folded += ((flying ? 1 : 0) - folded) * FOLD;
     if (Math.abs(folded - (flying ? 1 : 0)) < 0.01) folded = flying ? 1 : 0;
     // The model banks and tips in flight, as the helicopter does.
-    if (name === 'car') model.rotation.set(-pitch, 0, bank, 'YXZ');
+    const tilt = spec.tilt ?? 1;
+    if (!twoWheeled) model.rotation.set(-pitch * tilt, 0, bank * tilt, 'YXZ');
     mesh.position.copy(body.translation());
     mesh.quaternion.copy(body.rotation());
     if (twoWheeled) {
@@ -197,9 +223,9 @@ export function createGroundVehicle(name, scene, physics, spawn, colours) {
       model.rotation.z = lean;
     }
     for (const { wheel, x, z, index } of wheels) {
-      const hung = -0.2 - (vehicle.wheelSuspensionLength(index) ?? 0.35);
+      const hung = mount - (vehicle.wheelSuspensionLength(index) ?? 0.35);
       // In flight each swings out and lies flat, hubcap to the ground.
-      wheel.position.set(x * (1 + 0.2 * folded), hung + (-0.55 - hung) * folded, z);
+      wheel.position.set(x * (1 + 0.2 * folded), hung + (fold - hung) * folded, z);
       wheel.rotation.set(
         (vehicle.wheelRotation(index) ?? 0) * (1 - folded),
         (vehicle.wheelSteering(index) ?? 0) * (1 - folded),
@@ -210,6 +236,8 @@ export function createGroundVehicle(name, scene, physics, spawn, colours) {
 
   const api = {
     name, body, mesh, tune, drive, sync, condition,
+    model, // what banks and tips: anything fixed to the bodywork belongs on it
+    ride: spec.ride ?? 0.9, // metres from the ground to its middle, at rest
     get flying() { return flying; },
     setFlying,
     // Where the hubcaps are in the world.
@@ -225,7 +253,7 @@ export function createGroundVehicle(name, scene, physics, spawn, colours) {
     camera: spec.camera,
     get help() {
       if (flying) return 'Flying: Space up · Shift down · W/S forward/back · A/D turn · G drop';
-      return `W/S drive · A/D steer · Space brake${name === 'car' ? ' · G fly' : ''}`;
+      return `W/S drive · A/D steer · Space brake${twoWheeled ? '' : ' · G fly'}`;
     },
     speed: () => vehicle.currentVehicleSpeed(),
     // Where wheel i (front left/right, rear left/right) is, for drawing it elsewhere.

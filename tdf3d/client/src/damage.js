@@ -15,8 +15,10 @@ const PER_FALL = 3;             // HP for each m/s faster than that
 const STOPPED = -2;             // m/s: no longer falling to speak of
 const HALF = { x: 1, y: 0.4, z: 2 }; // the car's body
 
-export function createCondition() {
-  return { hp: CAR_HP, dents: [], version: 0, burning: 0, burnt: false };
+// For something other than a car: half its size, how high its middle is above its
+// origin, and how many times more punishment than a car it takes.
+export function createCondition({ half = HALF, height = 0.1, tough = 1, centre = 0, engine } = {}) {
+  return { hp: CAR_HP, dents: [], version: 0, burning: 0, burnt: false, half, height, tough, centre, engine };
 }
 export const onFire = (c) => c.hp <= 0 && !c.burnt;
 
@@ -28,7 +30,7 @@ function dent(condition, at, push, depth, radius) {
   condition.version++;
 }
 function hurt(condition, amount) {
-  condition.hp = Math.max(0, condition.hp - amount);
+  condition.hp = Math.max(0, condition.hp - amount / (condition.tough ?? 1));
 }
 
 const turn = new THREE.Quaternion();
@@ -41,8 +43,9 @@ export function collide(condition, rotation, change) {
   if (hard <= 0) return 0;
   // Which way the car was pushed, in its own frame.
   local.set(change.x, 0, change.z).normalize().applyQuaternion(turn.copy(rotation).invert());
-  const reach = 1 / Math.max(Math.abs(local.x) / HALF.x, Math.abs(local.z) / HALF.z);
-  const at = { x: -local.x * reach, y: 0.1, z: -local.z * reach };
+  const half = condition.half ?? HALF;
+  const reach = 1 / Math.max(Math.abs(local.x) / half.x, Math.abs(local.z) / half.z);
+  const at = { x: -local.x * reach, y: condition.height ?? 0.1, z: -local.z * reach };
   dent(condition, at, { x: local.x, y: -0.15, z: local.z },
     Math.min(0.55, 0.08 + hard * 0.05), Math.min(1.9, 0.9 + hard * 0.12));
   const amount = hard * PER_SPEED;
@@ -56,9 +59,10 @@ export function land(condition, rotation, speed) {
   const hard = speed - SAFE_FALL;
   if (hard <= 0) return 0;
   const down = new THREE.Vector3(0, -1, 0).applyQuaternion(turn.copy(rotation).invert());
-  const reach = 1 / Math.max(Math.abs(down.x) / HALF.x, Math.abs(down.y) / HALF.y, Math.abs(down.z) / HALF.z);
-  for (const end of [1.5, -1.5]) {
-    dent(condition, { x: down.x * reach, y: down.y * reach, z: down.z * reach + end },
+  const half = condition.half ?? HALF;
+  const reach = 1 / Math.max(Math.abs(down.x) / half.x, Math.abs(down.y) / half.y, Math.abs(down.z) / half.z);
+  for (const end of [0.75 * half.z, -0.75 * half.z]) {
+    dent(condition, { x: down.x * reach, y: (condition.centre ?? 0) + down.y * reach, z: down.z * reach + end },
       { x: -down.x, y: -down.y, z: -down.z },
       Math.min(0.45, 0.1 + hard * 0.015), Math.min(1.8, 1 + hard * 0.04));
   }
@@ -70,7 +74,8 @@ export function land(condition, rotation, speed) {
 // A bullet striking at `point` travelling along `dir` (both in the car's frame).
 export function shot(condition, point, dir, damage) {
   const keep = (v, half) => Math.max(-half, Math.min(half, v));
-  dent(condition, { x: keep(point.x, HALF.x), y: point.y, z: keep(point.z, HALF.z) },
+  const half = condition.half ?? HALF;
+  dent(condition, { x: keep(point.x, half.x), y: point.y, z: keep(point.z, half.z) },
     { x: dir.x, y: dir.y, z: dir.z }, 0.07, 0.35);
   hurt(condition, damage * SHOT);
 }

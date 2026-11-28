@@ -58,7 +58,8 @@ export const hasLamp = (i, j, n) => Math.abs(i) <= EDGE && Math.abs(j) <= EDGE
 
 const turned = (yaw) => ({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) });
 
-export function createPoles(physics, changed = () => {}) {
+// furniture: where they all stand (see maps/).
+export function createPoles(physics, changed = () => {}, furniture) {
   const standing = new Map(); // key -> { x, z, i, j, colliders }
   const down = new Map();     // key -> { x, z, body, position, rotation }
 
@@ -145,17 +146,7 @@ export function createPoles(physics, changed = () => {}) {
         if (Math.abs(place.x - p.x) < NEAR && Math.abs(place.z - p.z) < NEAR) wanted.set(key, place);
       };
       for (const p of positions) {
-        const ci = Math.round(p.x / PITCH);
-        const cj = Math.round(p.z / PITCH);
-        for (let i = Math.max(-EDGE, ci - 1); i <= Math.min(EDGE, ci + 1); i++)
-          for (let j = Math.max(-EDGE, cj - 1); j <= Math.min(EDGE, cj + 1); j++)
-          {
-            if (lit) APPROACHES.forEach((approach, k) => want(poleKey(i, j, k), p,
-              { kind: 'light', yaw: 0, ...polePlace(i, j, approach) }));
-            for (let n = 0; n < 4; n++) {
-              if (hasLamp(i, j, n)) want(lampKey(i, j, n), p, { kind: 'lamp', ...lampPlace(i, j, n) });
-            }
-          }
+        for (const place of furniture.around(p, lit)) want(place.key, p, place);
       }
 
       for (const [key, pole] of standing) {

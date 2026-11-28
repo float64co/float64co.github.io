@@ -25,13 +25,17 @@ struct Config {
 double STRAIGHT, PAVE;
 
 constexpr double HARD_BRAKE = 8;  // the most a driver can manage when someone steps out
+// About one car in this many is a bus, which is this long from middle to end.
+constexpr int BUS_EVERY = 14;
+constexpr double BUS_HALF = 5;
 constexpr double ACCEL = 3, DECEL = 6, NOSE = 2, BUMP = 1.5, DOWN = 6;
 constexpr double FORGET = 150;  // metres: bodies further off than this are cleared away
 constexpr double PERSONAL = 0.7, SIDESTEP = 0.9, STARVED = 30, PATIENCE = 100;
 constexpr double DETAIL = 120, CELL = 32, NEAR = 4, INF = __builtin_inf();
 constexpr int SKIP = 4;
 // Fright: how long it lasts, how long before they act, how fast they run and dodge.
-constexpr double PANIC = 6, REACT = 0.35, RUN = 4.2, DODGE = 2.5, SCARY_SPEED = 11;
+// MOVING: m/s above which a vehicle is something to get out of the way of.
+constexpr double PANIC = 6, REACT = 0.35, RUN = 4.2, MOVING = 0.7;
 constexpr double POLE_REACH = 0.5, POLE_NOTICE = 1.2;  // how close a person gets to a light
 
 // ---- entities ----
@@ -42,6 +46,7 @@ constexpr int MAX_HOLDS = 4;
 struct Car {
   double id, x, z, hx, hz, s, speed, cruise, waited, shade, drift;
   double i, j, dx, dz, nx, nz, turn, path, cleared;
+  double half;  // half its length
   // private
   double ax, az, bx, bz, cx, cz, length, hold_count, holds[MAX_HOLDS];
 };
@@ -372,17 +377,18 @@ void remove_car(int index) {
 double clear_ahead(int slot, bool on_foot) {
   const Car &car = car_pool[slot];
   double free = INF;
-  const auto check = [&](double x, double z, double radius) {
+  // longer: how much further than its radius the thing reaches towards us.
+  const auto check = [&](double x, double z, double radius, double longer = 0) {
     const double dx = x - car.x, dz = z - car.z;
     const double ahead = dx * car.hx + dz * car.hz;
     if (ahead <= 0 || ahead > 30) return;
     if (fabs_(dz * car.hx - dx * car.hz) > radius + 1.1) return;
-    free = min_(free, ahead - NOSE - radius - 1);
+    free = min_(free, ahead - car.half - radius - longer - 1);
   };
   car_grid.around(car.x, car.z, [&](int o) {
     const Car &other = car_pool[o];
     // Oncoming cars are in their own lane; don't brake for them.
-    if (o != slot && other.hx * car.hx + other.hz * car.hz >= -0.7) check(other.x, other.z, 1.5);
+    if (o != slot && other.hx * car.hx + other.hz * car.hz >= -0.7) check(other.x, other.z, 1.5, other.half - NOSE);
   });
   ped_grid.around(car.x, car.z, [&](int p) {
     if (ped_pool[p].on_road) check(ped_pool[p].x, ped_pool[p].z, 0.4);
@@ -398,8 +404,8 @@ void step_car(int slot, double dt) {
   const double length = car.path ? car.length : STRAIGHT;
   double free = clear_ahead(slot, false);
 
-  if (!car.path && !car.cleared && car.s > STRAIGHT - 14) {
-    const double to_line = STRAIGHT - NOSE - car.s;
+  if (!car.path && !car.cleared && car.s > STRAIGHT - 12 - car.half) {
+    const double to_line = STRAIGHT - car.half - car.s;
     if (to_line < 5 && may_enter(slot)) {
       car.cleared = 1;
       reserve(slot);
@@ -419,7 +425,7 @@ void step_car(int slot, double dt) {
   car.waited = car.speed < 0.3 ? car.waited + dt : 0;
 
   // Leaving a junction frees it once the tail is clear.
-  if (!car.path && car.s > NOSE + 1 && !car.cleared) release_all(slot);
+  if (!car.path && car.s > car.half + 1 && !car.cleared) release_all(slot);
 
   if (car.s >= length) {
     car.s -= length;
@@ -464,11 +470,16 @@ void spawn_car(double fx, double fz, double near) {
   car.s = random_() * (STRAIGHT - 16);
   car.cruise = 8 + random_() * 5;
   car.shade = random_();
+  car.half = static_cast<int>(car.id) % BUS_EVERY == 0 ? BUS_HALF : NOSE;
+  if (car.half > NOSE) {
+    car.s = max_(car.s, car.half + 1);  // not with its tail in the junction behind
+    car.cruise = 8;
+  }
   if (!inside(car.i, car.j) || !inside(car.i + car.dx, car.j + car.dz)) return;
   place(car);
   const double away = hypot_(car.x - fx, car.z - fz);
   if (away < near || away > l.max || away > l.keep) return;
-  if (car_within(car.x, car.z, 10)) return;
+  if (car_within(car.x, car.z, 8 + car.half * 1.5)) return;
   for (int n = 0; n < obstacle_count; n++)
     if (hypot_(obstacles[n].x - car.x, obstacles[n].z - car.z) < 20) return;
   const int slot = car_slots.take();
@@ -633,9 +644,33 @@ Node next_node(const Node &node, const Node &previous, const Ped *flee) {
   return options[pick(n)];
 }
 
+// Is a moving vehicle bearing down on them? If so, (ex, ez) is the quickest way
+// out of its path. They take a moment to react, then run.
+bool vehicle_coming(Ped &ped, double &ex, double &ez) {
+  for (int n = 0; n < obstacle_count; n++) {
+    const Obstacle &o = obstacles[n];
+    if (!o.vehicle) continue;
+    const double v = hypot_(o.vx, o.vz);
+    if (v < MOVING) continue;
+    const double dx = ped.x - o.x, dz = ped.z - o.z;
+    const double ahead = (dx * o.vx + dz * o.vz) / v;
+    const double across = (dz * o.vx - dx * o.vz) / v;
+    if (ahead < -o.halfL || ahead > v * 1.2 + o.halfL + 3 || fabs_(across) > o.halfW + 1.2) continue;
+    frighten(ped, o.x, o.z);
+    if (!reacting(ped)) return false;
+    const double side = across < 0 ? -1 : 1;
+    ex = -o.vz / v * side;
+    ez = o.vx / v * side;
+    return true;
+  }
+  return false;
+}
+
 void step_ped(int slot, double dt, bool far) {
   Ped &ped = ped_pool[slot];
   if (ped.panic > 0) ped.panic = max_(0, ped.panic - dt);
+  double escape_x = 0, escape_z = 0;
+  const bool escaping = vehicle_coming(ped, escape_x, escape_z);
   const bool running = reacting(ped);
   Point a = corner(ped.bi, ped.bj, ped.sx, ped.sz);
   Point b = corner(ped.tbi, ped.tbj, ped.tsx, ped.tsz);
@@ -676,9 +711,10 @@ void step_ped(int slot, double dt, bool far) {
       detour = true;
     }
   }
+  if (escaping) walking = true;
   if (walking) {
-    if (!detour) ped.s += pace * dt;
-    ped.stride += pace * dt * 3;
+    if (!detour && !escaping) ped.s += pace * dt;
+    ped.stride += (escaping ? RUN : pace) * dt * 3;
   }
   ped.walking = walking;
 
@@ -714,29 +750,40 @@ void step_ped(int slot, double dt, bool far) {
       ped.oz += dz * (PERSONAL - d) / 2;
       threatened = true;
     });
-  // Step round the player on foot and standing vehicles.
+  // Out of the way of anything coming, at a run.
+  if (escaping) {
+    ped.ox += escape_x * RUN * dt;
+    ped.oz += escape_z * RUN * dt;
+    ped.hx = escape_x;
+    ped.hz = escape_z;
+    threatened = true;
+  }
+  // Step round the player on foot and standing vehicles (vehicles no faster than a run).
+  const double most = RUN * dt;
   for (int n = 0; n < obstacle_count; n++) {
     const Obstacle &o = obstacles[n];
-    if (o.vehicle && o.speed > SCARY_SPEED) {
-      // Something fast bearing down: get out of its line.
-      const double dx = path.x + ped.ox - o.x, dz = path.z + ped.oz - o.z;
-      const double v = hypot_(o.vx, o.vz);
-      if (v < 1e-3) continue;
-      const double ahead = (dx * o.vx + dz * o.vz) / v;
-      const double across = (dz * o.vx - dx * o.vz) / v;
-      if (ahead <= 0 || ahead > o.speed * 0.9 + 3 || fabs_(across) > o.halfW + 1.5) continue;
-      frighten(ped, o.x, o.z);
-      if (reacting(ped)) {
-        const double way = across < 0 ? -1 : 1;
-        ped.ox -= o.vz / v * way * DODGE * dt;
-        ped.oz += o.vx / v * way * DODGE * dt;
-        threatened = true;
+    double dx = path.x + ped.ox - o.x, dz = path.z + ped.oz - o.z;
+    if (o.vehicle) {
+      if (hypot_(o.vx, o.vz) >= MOVING) continue;  // seen to above
+      const double ahead = dx * o.hx + dz * o.hz;
+      const double across = dz * o.hx - dx * o.hz;
+      const double over_ahead = o.halfL + 0.35 - fabs_(ahead);
+      const double over_across = o.halfW + 0.35 - fabs_(across);
+      if (over_ahead <= 0 || over_across <= 0) continue;
+      // Leave by the nearest face.
+      if (over_ahead < over_across) {
+        const double way = (ahead < 0 ? -1 : 1) * min_(over_ahead, most);
+        ped.ox += o.hx * way;
+        ped.oz += o.hz * way;
+      } else {
+        const double way = (across < 0 ? -1 : 1) * min_(over_across, most);
+        ped.ox -= o.hz * way;
+        ped.oz += o.hx * way;
       }
+      threatened = true;
       continue;
     }
-    if (o.vehicle && o.speed > BUMP) continue;  // too quick to dodge
     const double reach = o.r + 0.5;
-    double dx = path.x + ped.ox - o.x, dz = path.z + ped.oz - o.z;
     const double d = hypot_(dx, dz);
     if (d >= reach) continue;
     if (d < 1e-3) {
@@ -756,18 +803,18 @@ void step_ped(int slot, double dt, bool far) {
     const double dx = path.x + ped.ox - car.x, dz = path.z + ped.oz - car.z;
     const double ahead = dx * car.hx + dz * car.hz;
     const double across = dz * car.hx - dx * car.hz;
-    const double over_ahead = NOSE + 0.35 - fabs_(ahead);
+    const double over_ahead = car.half + 0.35 - fabs_(ahead);
     const double over_across = 1.35 - fabs_(across);
     if (over_ahead <= 0 || over_across <= 0) return;
     // Leave by the nearest face.
     if (over_ahead < over_across) {
-      const double way = ahead < 0 ? -1 : 1;
-      ped.ox += car.hx * over_ahead * way;
-      ped.oz += car.hz * over_ahead * way;
+      const double way = (ahead < 0 ? -1 : 1) * min_(over_ahead, most);
+      ped.ox += car.hx * way;
+      ped.oz += car.hz * way;
     } else {
-      const double way = across < 0 ? -1 : 1;
-      ped.ox -= car.hz * over_across * way;
-      ped.oz += car.hx * over_across * way;
+      const double way = (across < 0 ? -1 : 1) * min_(over_across, most);
+      ped.ox -= car.hz * way;
+      ped.oz += car.hx * way;
     }
     threatened = true;
   });
@@ -1177,6 +1224,7 @@ int return_car(int ri, int rj, int dx, int dz, int nx, int nz, int turn, int rep
   car.speed = speed;
   car.cruise = cruise;
   car.shade = shade;
+  car.half = NOSE;  // buses are never knocked off their route
   car.drift = offset;
   place(car);
   if (car_within(car.x, car.z, 6)) return 0;

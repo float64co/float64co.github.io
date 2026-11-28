@@ -63,3 +63,70 @@ test('in a vehicle, looking back swings the camera round and straight back again
   chase.update(car, 1 / 60);
   assert.ok(camera.position.distanceTo(usual) < 1e-6, 'did not snap back');
 });
+
+test('holding C on foot looks over the shoulder, and letting go looks ahead again', async () => {
+  const THREE = await import('three');
+  const RAPIER = (await import('@dimforge/rapier3d-compat')).default;
+  const { createCamera } = await import('../src/camera.js');
+  await RAPIER.init();
+  const camera = new THREE.PerspectiveCamera();
+  const chase = createCamera(camera, new RAPIER.World({ x: 0, y: -9.81, z: 0 }));
+  const mesh = new THREE.Object3D();
+  mesh.position.set(0, 1, 0);
+  const walker = { name: 'on foot', mesh, camera: { back: 5, up: 2 }, view: () => ({ yaw: 0, pitch: 0 }) }; // facing +z
+  const ahead = () => camera.getWorldDirection(new THREE.Vector3()).z;
+  for (const first of [false, true]) {
+    if (first) chase.toggle(walker);
+    chase.update(walker, 1 / 60, true, false);
+    assert.ok(ahead() > 0.8, `first=${first}`);
+    chase.update(walker, 1 / 60, true, true);
+    assert.ok(ahead() < -0.8, `not looking back, first=${first}`);
+    chase.update(walker, 1 / 60, true, false);
+    assert.ok(ahead() > 0.8);
+  }
+});
+
+test('the mouse orbits a vehicle, and C looks back and then straight ahead again', async () => {
+  const THREE = await import('three');
+  const RAPIER = (await import('@dimforge/rapier3d-compat')).default;
+  const { createCamera } = await import('../src/camera.js');
+  await RAPIER.init();
+  const camera = new THREE.PerspectiveCamera();
+  const chase = createCamera(camera, new RAPIER.World({ x: 0, y: -9.81, z: 0 }));
+  const mesh = new THREE.Object3D();
+  mesh.position.set(0, 1, 0);
+  const car = { name: 'car', mesh, camera: { back: 8, up: 3 } }; // facing +z
+  const look = () => camera.getWorldDirection(new THREE.Vector3());
+  const frames = (back = false) => { for (let i = 0; i < 120; i++) chase.update(car, 1 / 60, false, back); };
+  frames();
+  assert.ok(look().z > 0.9);
+  const distance = camera.position.distanceTo(mesh.position);
+
+  // Mouse right: the view turns to the right, which is -x when facing +z.
+  chase.orbit(Math.PI / 2 / 0.0025, 0);
+  frames();
+  assert.ok(look().x < -0.9, `${look().x}`);
+  assert.ok(Math.abs(camera.position.distanceTo(mesh.position) - distance) < 0.01);
+  // It stays put as the car turns, measured from behind the car.
+  mesh.rotation.y = Math.PI / 2;
+  frames();
+  assert.ok(look().z > 0.9);
+  mesh.rotation.y = 0;
+  // Up and down stop at limits, and come back at once.
+  chase.orbit(0, 1e5);
+  frames();
+  assert.ok(look().y < -0.9);
+  chase.orbit(0, -200);
+  frames();
+  assert.ok(look().y > -0.95, 'stuck at the limit');
+
+  frames(true);
+  assert.ok(look().z < -0.9, 'not looking back');
+  frames();
+  assert.ok(look().z > 0.9, 'not ahead again');
+
+  // Getting into something else starts from behind it.
+  chase.orbit(500, 0);
+  chase.update({ ...car }, 1 / 60);
+  assert.ok(look().z > 0.9);
+});

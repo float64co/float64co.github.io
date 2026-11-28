@@ -8,6 +8,7 @@ import { PUNCH } from './weapons.js';
 import { SUIT } from './suit.js';
 import { headGeometry, headMaterial } from './head.js';
 import { createRagdoll } from './ragdoll.js';
+import { FALL, fallDamage } from './knockdown.js';
 import { pushOut } from './officers.js';
 
 export const WALK_TUNE = { walk: 2.5, run: 7, turn: 2.8, mouse: 0.0025 }; // mouse: radians per pixel
@@ -16,6 +17,11 @@ const TURN_MOVING = 12;  // third person: radians per second towards the way you
 const TURN_STILL = 6;    // and back towards the camera once you stop
 const AIMING = 1;        // seconds the gun stays up after a shot
 export const DOWN = 3;   // seconds on the ground after being knocked over
+const FALLING = 3;       // m/s downwards: faster than any step off a kerb
+const SKID = 0.5;        // how much of the speed along the ground counts on landing
+export const TUMBLE = 8; // m/s (18 mph): jumping out faster than this, they go limp
+const FASTEST_DOLL = 60; // m/s: any faster and a ragdoll comes apart
+const REST = 1.5;        // m/s: slow enough to have come to rest
 
 // Turn `from` towards `to` the short way round, by at most `step`.
 function approach(from, to, step) {
@@ -30,7 +36,8 @@ export function createWalker(name, scene, physics, spawn) {
   let pitch = 0; // where the head is looking; positive is up
   const body = physics.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic().setTranslation(spawn.x, spawn.y, spawn.z)
-      .lockRotations().setCanSleep(false),
+      // So that a long fall can't carry them through a roof.
+      .lockRotations().setCanSleep(false).setCcdEnabled(true),
   );
   physics.createCollider(RAPIER.ColliderDesc.capsule(0.5, 0.35).setMass(80).setFriction(0), body);
 
@@ -84,9 +91,105 @@ export function createWalker(name, scene, physics, spawn) {
   }
   let limbs = null;
 
+  // Falling: how fast downwards at its fastest, and what it will cost.
+  let leapt = false; // out of something in the air
+  let fastest = 0;
+  let along = 0;     // speed over the ground while in the air
+  let hurt = 0;      // HP lost to landings, until collected
+  let tumbling = null; // while a ragdoll that left something at speed is on its way
+
+  const grounded = () => physics.castRay(new RAPIER.Ray(body.translation(), { x: 0, y: -1, z: 0 }), 1,
+    true, undefined, undefined, undefined, body) !== null;
+
+  // Watch for a landing. Returns true while in the air. In the vapour suit
+  // they come down on their feet, unharmed.
+  function fall(suit) {
+    const v = body.linvel();
+    // Out of something at speed: limp all the way down.
+    if (leapt && !suit && Math.hypot(v.x, v.y, v.z) > TUMBLE) {
+      tumble(v);
+      return false;
+    }
+    const down = -v.y;
+    const airborne = leapt || down > FALLING;
+    // Stopped short: that was the ground (or a roof).
+    const landed = (fastest > FALLING && down < fastest * 0.5) || (leapt && down < 0.5 && grounded());
+    if (!landed) {
+      fastest = Math.max(fastest, down);
+      if (airborne) along = Math.hypot(v.x, v.z);
+      return airborne;
+    }
+    const speed = suit ? 0 : Math.hypot(fastest, along * SKID);
+    hurt += fallDamage(speed);
+    const [x, z] = [v.x, v.z];
+    leapt = false;
+    fastest = 0;
+    along = 0;
+    if (speed > FALL.knock) knock(x * 0.3, z * 0.3);
+    return false;
+  }
+
+  // Go limp, the ragdoll setting off at `velocity`.
+  function limpen(velocity) {
+    const p = body.translation();
+    body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    body.setEnabled(false);
+    doll = createRagdoll(physics, { x: p.x, z: p.z, yaw: facing, altitude: Math.max(0, p.y - 0.9) }, velocity);
+    lying = 0;
+    aiming = 0;
+    leapt = false;
+    fastest = 0;
+    along = 0;
+    tumbling = null;
+    limbs ??= createLimp();
+    upright.visible = false;
+    fallen.visible = true;
+  }
+
+  // Thrown over by something moving at (vx, vz).
+  function knock(vx, vz) {
+    if (doll) return;
+    const speed = Math.hypot(vx, vz);
+    const scale = Math.min(1.1, 30 / (speed || 1));
+    limpen({ x: vx * scale, y: Math.min(2 + speed * 0.15, 7), z: vz * scale });
+  }
+
+  // Limp from the moment of leaving, carrying on at the same velocity.
+  function tumble({ x, y, z }) {
+    const speed = Math.hypot(x, y, z);
+    const scale = Math.min(1, FASTEST_DOLL / speed);
+    limpen({ x: x * scale, y: y * scale, z: z * scale });
+    // Until they come to rest: the speeds on the way, for the landing.
+    tumbling = { down: Math.max(0, -y), along: Math.hypot(x, z), landed: false, still: 0 };
+    for (const part of [doll.torso, ...doll.legs, ...doll.shins, ...doll.arms, ...doll.forearms])
+      part.enableCcd(true); // fast enough to go through a roof otherwise
+  }
+
+  // Watch a tumbling ragdoll. Returns true once it has landed and stopped.
+  function settle(dt) {
+    const v = doll.torso.linvel();
+    const speed = Math.hypot(v.x, v.y, v.z);
+    // Something solid just underneath? Not their own limbs, nor anything loose.
+    const under = physics.castRay(new RAPIER.Ray(doll.torso.translation(), { x: 0, y: -1, z: 0 }), 0.7, true,
+      RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC
+      | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS) !== null;
+    // Come to a stop on something else, such as the roof of a car.
+    tumbling.still = speed < 0.5 ? tumbling.still + dt : 0;
+    if (!tumbling.landed) {
+      if (under || tumbling.still > 0.5) {
+        tumbling.landed = true;
+        hurt += fallDamage(Math.hypot(tumbling.down, tumbling.along * SKID));
+      } else {
+        tumbling.down = Math.max(tumbling.down, -v.y);
+        tumbling.along = Math.hypot(v.x, v.z);
+      }
+    }
+    return tumbling.landed && speed < REST;
+  }
+
   function standUp(clearOf) {
     // Beside anything that has come to rest on top, rather than inside it.
-    const { x, z } = doll.torso.translation();
+    const { x, y, z } = doll.torso.translation();
     const p = { x, z };
     pushOut(p, clearOf);
     doll.dispose();
@@ -94,7 +197,7 @@ export function createWalker(name, scene, physics, spawn) {
     fallen.visible = false;
     upright.visible = true;
     body.setEnabled(true);
-    body.setTranslation({ x: p.x, y: 0.9, z: p.z }, true);
+    body.setTranslation({ x: p.x, y: Math.max(0.9, y + 0.75), z: p.z }, true); // on whatever they lie on
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
   }
 
@@ -111,21 +214,18 @@ export function createWalker(name, scene, physics, spawn) {
     clearOf: [], // vehicle footprints nearby
     // Set false to stay on the ground (no health left).
     able: true,
-    // Thrown over by something moving at (vx, vz).
-    knock(vx, vz) {
-      if (doll) return;
-      const p = body.translation();
-      const speed = Math.hypot(vx, vz);
-      const scale = Math.min(1.1, 30 / (speed || 1));
-      body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-      body.setEnabled(false);
-      doll = createRagdoll(physics, { x: p.x, z: p.z, yaw: facing },
-        { x: vx * scale, y: Math.min(2 + speed * 0.15, 7), z: vz * scale });
-      lying = 0;
-      aiming = 0;
-      limbs ??= createLimp();
-      upright.visible = false;
-      fallen.visible = true;
+    knock,
+    // Out of something in the air, carrying on at its velocity.
+    leap(velocity) {
+      leapt = true;
+      along = Math.hypot(velocity.x, velocity.z); // counts even if already down
+      body.setLinvel(velocity, true);
+    },
+    // HP lost to landings since last asked.
+    takeFall() {
+      const was = hurt;
+      hurt = 0;
+      return was;
     },
     // The ragdoll's bodies, for anything that needs to tell them apart.
     get ragdoll() { return doll; },
@@ -189,13 +289,17 @@ export function createWalker(name, scene, physics, spawn) {
     drive({ throttle = 0, strafe = 0, turn = 0, run, thirdPerson = false, suit = false }, dt) {
       yaw += turn * tune.turn * dt;
       if (doll) {
-        lying += dt;
+        // The time on the ground starts when a tumble ends.
+        if (tumbling && settle(dt)) tumbling = null;
+        lying = tumbling ? 0 : lying + dt;
         body.setTranslation(doll.torso.translation(), true);
         if (lying >= DOWN && this.able) standUp(this.clearOf);
         return;
       }
       aiming = Math.max(0, aiming - dt);
       punching = Math.max(0, punching - dt);
+      const airborne = fall(suit);
+      if (doll) return; // landed too hard to stay up
       if (aiming) thirdPerson = false; // face the target and strafe
       // Going diagonally is no faster than going straight.
       const boost = suit ? (run ? SUIT.run : SUIT.walk) : 1;
@@ -210,9 +314,12 @@ export function createWalker(name, scene, physics, spawn) {
         facing = yaw + (aiming ? off.yaw : 0);
         heading = yaw + Math.atan2(strafe, throttle);
       }
-      body.setLinvel({
-        x: Math.sin(heading) * speed, y: body.linvel().y, z: Math.cos(heading) * speed,
-      }, true);
+      // No steering in the air.
+      if (!airborne) {
+        body.setLinvel({
+          x: Math.sin(heading) * speed, y: body.linvel().y, z: Math.cos(heading) * speed,
+        }, true);
+      }
       const pace = speed * (!thirdPerson && throttle < 0 ? -1 : 1);
       body.setRotation(rotation.setFromAxisAngle({ x: 0, y: 1, z: 0 }, facing), true);
       stride += pace * dt * (suit ? SUIT.stride : 3);

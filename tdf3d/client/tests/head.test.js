@@ -65,7 +65,9 @@ test('police officers are as mixed as the crowd, hands matching faces', async ()
   assert.ok(new Set(officers.map((o) => o.variant)).size >= 7);
   for (const officer of officers) {
     const skin = new THREE.Color(personOf(officer.variant).skin).getHex();
-    assert.ok(officer.figure.children.some((m) => m.material.color.getHex() === skin), 'forearms do not match');
+    let hands = 0;
+    officer.figure.traverse((m) => { if (m.isMesh && m.material.color.getHex() === skin) hands++; });
+    assert.ok(hands >= 2, 'hands do not match the face');
   }
   for (const officer of officers) officer.dispose();
 });

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { generateCity, PITCH, SEED } from './city.js';
-import { buildWorld } from './world.js';
+import { SEED } from './city.js';
+import { gridMap } from './maps/grid.js';
 import { createGarage } from './garage.js';
 import { createConsole } from './console.js';
 import { createCommands } from './commands.js';
@@ -14,10 +14,12 @@ import { createCombat } from './combat.js';
 import { createIntro } from './intro.js';
 import { carjack } from './carjack.js';
 import { createRadio } from './radio.js';
+import { createFitter } from './fit-text.js';
 import { createEnding } from './ending.js';
 import { MAX_LEVEL } from './wanted.js';
 import { createClock } from './clock.js';
 import { createSky } from './sky.js';
+import { createLighting } from './lighting.js';
 import { createHeadlights } from './headlights.js';
 import { PLAYER_HP } from './weapons.js';
 
@@ -28,8 +30,18 @@ const ammoCount = document.getElementById('ammo');
 const radioPanel = document.getElementById('radio');
 const radioStation = document.getElementById('radio-station');
 const radioTrack = document.getElementById('radio-track');
+// A long track name is drawn smaller, so that all of it shows.
+const trackFitter = createFitter(radioTrack, 24); // as in index.html
 
 await RAPIER.init();
+// Real London, or (with ?map=square) the square made-up city.
+let map;
+if (new URLSearchParams(globalThis.location?.search).get('map') === 'square') {
+  map = gridMap();
+} else {
+  const [{ londonMap }, reply] = await Promise.all([import('./maps/london.js'), fetch('london/map.json')]);
+  map = londonMap(await reply.json());
+}
 const physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
 physics.timestep = STEP;
 
@@ -58,12 +70,13 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-const world = buildWorld(scene, physics, generateCity());
-// x = 0 and z = 0 are road centre lines (even block count).
-const traffic = createTraffic(scene, physics, SEED);
+const world = map.build(scene, physics);
+const traffic = createTraffic(scene, physics, SEED, map);
+const lighting = createLighting(renderer, sky, traffic);
 traffic.squad.enabled = true; // var_squad=0 sends them home
-const garage = createGarage(scene, physics, { x: 0, y: 1.5, z: PITCH / 2 }, 'car',
-  (spot) => traffic.clearNear(spot));
+traffic.gang.enabled = true;  // var_gang=0 clears them off
+const garage = createGarage(scene, physics, map.start, 'car',
+  (spot) => traffic.clearNear(spot), map.roadSpot);
 
 const fps = createFps(document.getElementById('fps'));
 // No sound where there is nothing to play it with.
@@ -92,7 +105,7 @@ let scrolled = 0;
 let notice = '';
 let noticeUntil = 0;
 const ending = createEnding({
-  words: document.getElementById('verdict'), screen: renderer.domElement, garage, traffic, player,
+  words: document.getElementById('verdict'), screen: renderer.domElement, garage, traffic, player, site: map.site,
 });
 // Click the game to capture the pointer, Esc to let it go. It stays captured
 // from foot to vehicle and back. Only the console borrows it.
@@ -101,7 +114,7 @@ const canvas = renderer.domElement;
 const captureMouse = () => canvas.requestPointerLock()?.catch(() => {});
 let borrowed = false; // the console took the pointer and should give it back
 const devConsole = createConsole(
-  createCommands({ garage }), createVariables({ garage, view, fps, traffic, clock, perf, resolution, radio }), (open) => {
+  createCommands({ garage, half: map.half }), createVariables({ garage, view, fps, traffic, clock, perf, resolution, radio, lighting }), (open) => {
   keys.clear();
   if (open) {
     borrowed = Boolean(document.pointerLockElement);
@@ -126,8 +139,9 @@ const release = () => { trigger = false; };
 addEventListener('mouseup', (e) => { if (e.button === 0) release(); });
 addEventListener('blur', release);
 addEventListener('pointerlockchange', release);
+// Not while looking over your shoulder: shots go where you were facing.
 const canShoot = () => document.pointerLockElement === canvas && walking() && !walking().down
-  && !ending.active && !devConsole.isOpen();
+  && !keys.has('KeyC') && !ending.active && !devConsole.isOpen();
 // With a gun out this fires it; bare handed it throws a punch.
 function shoot() {
   const hit = combat.arsenal.weapon.magazine ? combat.fire(walking()) : combat.punch(walking());
@@ -141,7 +155,10 @@ canvas.addEventListener('mousedown', (e) => {
   shoot();
 });
 addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement === canvas) garage.current.look?.(e.movementX, e.movementY);
+  if (document.pointerLockElement !== canvas) return;
+  // On foot it turns you; in a vehicle it swings the view round.
+  if (garage.current.look) garage.current.look(e.movementX, e.movementY);
+  else chase.orbit(e.movementX, e.movementY);
 });
 addEventListener('keydown', (e) => {
   if (devConsole.isOpen() || e.code === 'Backquote') return;
@@ -205,7 +222,7 @@ renderer.setAnimationLoop((now) => {
     ending.step(STEP, { damage: traffic.takeDamage(), busted: traffic.takeBusted() });
     if (ending.active) trigger = false;
     // Once nobody is after you, you recover.
-    if (!traffic.wanted.level && !ending.active) player.hp = Math.min(PLAYER_HP, player.hp + 5 * STEP);
+    if (!traffic.wanted.level && !traffic.gang.roused && !ending.active) player.hp = Math.min(PLAYER_HP, player.hp + 5 * STEP);
     perf.time('physics', () => physics.step());
     pending -= STEP;
   }
@@ -217,10 +234,10 @@ renderer.setAnimationLoop((now) => {
   combat.arsenal.bottomless = traffic.suit.on;
   const armed = Boolean(combat.arsenal.weapon.magazine);
   combat.update(frame, walking(), chase.firstPerson);
-  chase.update(vehicle, frame, armed, !vehicle.look && held('KeyC') === 1);
+  chase.update(vehicle, frame, armed, held('KeyC') === 1);
   if (!canShoot()) trigger = false;
   else if (trigger && combat.arsenal.weapon.auto) shoot();
-  crosshair.hidden = !(walking() && armed);
+  crosshair.hidden = !(walking() && armed) || keys.has('KeyC');
 
   // Higher up: see further, and the sky darkens towards space.
   const height = Math.max(0, position.y);
@@ -232,6 +249,7 @@ renderer.setAnimationLoop((now) => {
   const hour = clock.hour();
   const night = clock.night();
   sky.update(hour, camera, height);
+  lighting.update(night);
   world.setNight(night);
   headlights.update(vehicle, night);
   perf.time('prepare drawing', () => traffic.draw(position, night));
@@ -256,14 +274,16 @@ renderer.setAnimationLoop((now) => {
   radioPanel.hidden = !title;
   radioStation.textContent = title ? radio.station : '';
   radioTrack.textContent = title ? `♪ ${title}` : '';
+  if (title) trackFitter.fit(`${innerWidth} ${title}`);
   wantedStars.textContent = level ? '★'.repeat(level) + '☆'.repeat(MAX_LEVEL - level) : '';
   const status = !level ? ''
     : traffic.police.arrest ? `\nbeing arrested ${Math.round(traffic.police.arrest * 100)}%`
     : traffic.police.pulling ? `\nbeing pulled out ${Math.round(traffic.police.pulling * 100)}%`
       : evading === null ? '' : `\nlosing them ${Math.ceil(evading)}s`;
-  hud.textContent = `${clock.label()}   HP ${Math.ceil(player.hp)}${traffic.suit.on ? '   VAPOUR SUIT' : ''}${carried}\n${vehicle.name}${carState}   ${Math.round(Math.abs(vehicle.speed()) * 2.236936)} mph${altitude}   seed ${SEED}\n`
-    + `${vehicle.help}\nF get in/out${vehicle.name === 'on foot' ? ' · V view · scroll weapon · click fire/punch · R reload' : ' · hold C look back · N next track · B station · M radio'} · \` console (var_vehicle=<name>)`
+  hud.textContent = `${clock.label()}   HP ${Math.ceil(player.hp)}${traffic.suit.on ? '   VAPOUR SUIT' : ''}${carried}\n${vehicle.name}${carState}   ${Math.round(Math.abs(vehicle.speed()) * 2.236936)} mph${altitude}   ${map.label}\n`
+    + `${vehicle.help}\nF get in/out${vehicle.name === 'on foot' ? ' · V view · hold C look back · scroll weapon · click fire/punch · R reload' : ' · mouse look around · hold C look back · N next track · B station · M radio'} · \` console (var_vehicle=<name>)`
     + (traffic.squad.enabled ? `\nSquad${traffic.squad.suits ? ' (suited)' : ''}: ${traffic.squad.members.map((m) =>
       `${m.name} ${m.hp > 0 ? Math.ceil(m.hp) : 'down'}${m.reloading > 0 ? ' reloading' : ''}`).join(' · ')}` : '')
-    + status + (now < noticeUntil && notice ? `\n${notice}` : '');
+    + (traffic.gang.wanted.level ? `\nGang wanted ${'★'.repeat(traffic.gang.wanted.level)}` : '')
+    + status + (now < noticeUntil && notice ? `\n${notice}` : '') + (map.credit ? `\n${map.credit}` : '');
 });

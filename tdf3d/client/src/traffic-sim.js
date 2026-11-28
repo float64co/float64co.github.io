@@ -43,7 +43,7 @@ const TURNS = ['straight', 'right', 'left'];
 
 // Field order matches the structs in traffic.cpp.
 const CAR_FIELDS = ['id', 'x', 'z', 'hx', 'hz', 's', 'speed', 'cruise', 'waited', 'shade', 'drift',
-  'i', 'j', 'dx', 'dz', 'nx', 'nz', 'turn', 'path', 'cleared'];
+  'i', 'j', 'dx', 'dz', 'nx', 'nz', 'turn', 'path', 'cleared', 'half'];
 const PED_FIELDS = ['id', 'x', 'z', 'ox', 'oz', 'hx', 'hz', 's', 'pace', 'stride', 'shade',
   'onRoad', 'walking', 'hp', 'panic', 'tx', 'tz'];
 const FALLEN_FIELDS = ['uid', 'slot', 'x', 'z', 'vx', 'vz', 'age', 'stays'];

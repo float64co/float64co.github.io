@@ -37,15 +37,36 @@ export function nearestSite(kind, x, z) {
   };
 }
 
+// London's materials, for ordinary buildings and for tall ones.
+const BRICKS = [0xc3a26b, 0x9c4a36, 0x7d5240, 0xe9e3d3, 0xcdc4b0, 0xb98d5a]; // stock, red, brown, stucco, Portland
+const TOWERS = [0x6d8798, 0x8fa6b2, 0xcdc4b0, 0x4f6272]; // glass, and a little stone
+const TOWER_FROM = 30; // metres
+
+// The clock tower, in a square of its own near the start.
+const CLOCK = { i: 41, j: 38, w: 11, d: 11, h: 62 };
+
+// Red telephone boxes and pillar boxes on a few pavements, set back from where
+// people walk. Their own random stream, so the buildings stay as they were.
+function furniture(i, j, x, z, seed) {
+  const random = rng(seed ^ Math.imul(i + 7, 2654435761) ^ Math.imul(j + 3, 40503));
+  const found = [];
+  const along = () => -14 + random() * 28;
+  if (random() < 0.12) found.push({ kind: 'phone', x: x + along(), z: z + 20.55, w: 0.9, d: 0.9, h: 2.5 });
+  if (random() < 0.1) found.push({ kind: 'post', x: x - 20.55, z: z + along(), w: 0.55, d: 0.55, h: 1.5 });
+  return found;
+}
+
 // Each block has its own stream, so changing one never shifts the others.
 export function block(i, j, seed = SEED) {
   const random = rng(seed ^ Math.imul(i + 1, 73856093) ^ Math.imul(j + 1, 19349663));
   const x = (i + 0.5) * PITCH - SIZE / 2;
   const z = (j + 0.5) * PITCH - SIZE / 2;
-  const site = siteAt(i, j);
+  const clock = i === CLOCK.i && j === CLOCK.j;
+  const site = clock ? 'clock' : siteAt(i, j);
   const park = !site && random() < 0.08;
   const buildings = [];
-  if (site) buildings.push({ x, z: z + 8, ...BUILDINGS[site], shade: 0.5, site });
+  if (clock) buildings.push({ x, z, w: CLOCK.w, d: CLOCK.d, h: CLOCK.h, shade: 0.5, site, colour: 0xc9ac72 });
+  else if (site) buildings.push({ x, z: z + 8, ...BUILDINGS[site], shade: 0.5, site });
   else if (!park) {
     const inner = PITCH - ROAD - 6;               // leave a pavement
     const n = random() < 0.35 ? 1 : 2;            // 1x1 or 2x2 lots
@@ -65,7 +86,13 @@ export function block(i, j, seed = SEED) {
       }
     }
   }
-  return { x, z, park, site, buildings };
+  for (const b of buildings) {
+    if (b.site) continue;
+    const palette = b.h > TOWER_FROM ? TOWERS : BRICKS;
+    b.colour = palette[Math.floor(b.shade * palette.length) % palette.length];
+  }
+  const street = furniture(i, j, (i + 0.5) * PITCH - SIZE / 2, (j + 0.5) * PITCH - SIZE / 2, seed);
+  return { x, z, park, site, buildings, street };
 }
 
 export function generateCity(seed = SEED) {

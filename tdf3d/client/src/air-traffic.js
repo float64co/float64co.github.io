@@ -3,6 +3,7 @@
 // and becomes an ordinary falling car.
 import * as THREE from 'three';
 import { PITCH, SIZE } from './city.js';
+import { npcLamps } from './headlights.js';
 
 // Heights of the lanes running along z and along x: one layer, but crossing
 // traffic passes over and under.
@@ -62,7 +63,8 @@ const footprintOf = (c) => ({
 });
 
 // knock(car) is called for one that has been hit, and takes it over.
-export function createAirTraffic(scene, knock, overlaps, most = 700) {
+// source(time, focus, radius): where the flying cars are, as airCars gives them.
+export function createAirTraffic(scene, knock, overlaps, most = 700, source = airCars) {
   const gone = new Set(); // ids no longer in the layer
   let cars = [];
 
@@ -84,6 +86,10 @@ export function createAirTraffic(scene, knock, overlaps, most = 700) {
   const hubs = instances(new THREE.CylinderGeometry(0.19, 0.19, 0.04, 10),
     new THREE.MeshLambertMaterial({ color: 0xc9ced4 }), most * 4);
   const WHEELS = [[-1.08, 1.4], [1.08, 1.4], [-1.08, -1.4], [1.08, -1.4]];
+  // The same lamps as cars on the road, lit at night.
+  const lamp = npcLamps();
+  const headlamps = instances(lamp.front, lamp.white, most);
+  const taillamps = instances(lamp.tail, lamp.red, most);
 
   const matrix = new THREE.Matrix4();
   const position = new THREE.Vector3();
@@ -127,7 +133,7 @@ export function createAirTraffic(scene, knock, overlaps, most = 700) {
     // Move on, and knock out anything a striker is about to hit. strikers:
     // footprints with y and velocities, of things that may be up there.
     update(time, focus, radius, strikers, dt, enabled = true) {
-      cars = enabled ? airCars(time, focus, radius).filter((c) => !gone.has(c.id)).slice(0, most) : [];
+      cars = enabled ? source(time, focus, radius).filter((c) => !gone.has(c.id)).slice(0, most) : [];
       const high = strikers.filter((s) => s.y > 30);
       if (!high.length) return;
       for (const car of [...cars]) {
@@ -148,11 +154,14 @@ export function createAirTraffic(scene, knock, overlaps, most = 700) {
           vx: c.hx * c.speed, vz: c.hz * c.speed,
         })));
     },
-    draw() {
+    draw(night = false) {
       cars.forEach((car, n) => {
         rotation.setFromAxisAngle(up, Math.atan2(car.hx, car.hz));
         put(shells, n, car.x, car.y, car.z);
         put(cabins, n, car.x, car.y, car.z);
+        // Modelled from the ground, 0.75 below the middle of a car.
+        put(headlamps, n, car.x, car.y - 0.75, car.z);
+        put(taillamps, n, car.x, car.y - 0.75, car.z);
         shells.setColorAt(n, colour.setHSL(car.shade, 0.55, 0.5));
         cabins.setColorAt(n, colour.setHSL(car.shade, 0.45, 0.35));
         WHEELS.forEach(([across, along], k) => {
@@ -167,7 +176,11 @@ export function createAirTraffic(scene, knock, overlaps, most = 700) {
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
+      for (const mesh of [headlamps, taillamps]) {
+        mesh.count = night ? cars.length : 0;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
     },
-    meshes: { shells, cabins, tyres, hubs },
+    meshes: { shells, cabins, tyres, hubs, headlamps, taillamps },
   };
 }

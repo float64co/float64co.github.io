@@ -28,7 +28,8 @@ export function overlaps(a, b, margin = 0) {
     .every(([x, z]) => Math.abs(dx * x + dz * z) <= extent(a, x, z) + extent(b, x, z) + margin);
 }
 
-export function createWrecks(physics, sim) {
+// recovers: whether a crashed driver can find the way back into the traffic.
+export function createWrecks(physics, sim, recovers = true) {
   const list = []; // { car, route, shade, age, trying, memory, recovering }
   // Cars back in traffic that still carry damage: sim car id -> condition.
   const scarred = new Map();
@@ -39,7 +40,7 @@ export function createWrecks(physics, sim) {
   }
 
   // A rectangle describing a car's footprint and motion.
-  function footprint(body, halfL = HALF_LENGTH, halfW = HALF_WIDTH) {
+  function footprint(body, halfL = body.userData?.halfL ?? HALF_LENGTH, halfW = body.userData?.halfW ?? HALF_WIDTH) {
     const p = body.translation();
     const q = body.rotation();
     const v = body.linvel();
@@ -69,7 +70,7 @@ export function createWrecks(physics, sim) {
     car.tune.brake = BRAKE;
     if (damage) car.condition = damage;
     car.drive({ throttle: 0, steer: 0, brake: false }, dt);
-    list.push({ car, route: routeOf(npc), shade: npc.shade, age: 0, trying: 0, memory: {}, recovering: false });
+    list.push({ car, route: recovers ? routeOf(npc) : null, shade: npc.shade, age: 0, trying: 0, memory: {}, recovering: false });
   }
 
   // One step of a crashed car's life. Returns true once it is back in traffic.
@@ -131,6 +132,20 @@ export function createWrecks(physics, sim) {
       list.push(entry);
       return entry;
     },
+    // A bus hit by another bus leaves its route and is an ordinary, very heavy,
+    // physics vehicle from then on. npc: the one on rails.
+    addBus(npc, condition) {
+      sim.takeCar(npc);
+      if (list.length >= MAX_WRECKS) remove(0);
+      const car = createGroundVehicle('bus', NOWHERE, physics,
+        { x: npc.x, y: 2.2, z: npc.z, yaw: Math.atan2(npc.hx, npc.hz) });
+      car.body.setLinvel({ x: npc.hx * npc.speed, y: 0, z: npc.hz * npc.speed }, true);
+      if (condition) car.condition = condition;
+      car.drive({ throttle: 0, steer: 0, brake: true }, 1 / 60);
+      const entry = { car, route: null, shade: npc.shade, age: 0, trying: 0, memory: {}, recovering: false };
+      list.push(entry);
+      return entry;
+    },
     // Turn a car on rails into a crashed one now.
     wreck: (npc, dt) => wreck(npc, dt),
     // strikers: footprints of the player's vehicles that can crash into things.
@@ -161,6 +176,7 @@ export function createWrecks(physics, sim) {
         .filter(([entry, f]) => Math.hypot(f.vx, f.vz) > (entry.recovering ? SHUNT : 0.5))
         .map(([, f]) => f);
       const hit = sim.cars.filter((npc) => {
+        if (npc.half > 3) return false; // a bus is too heavy to be knocked about
         const box = { x: npc.x, z: npc.z, hx: npc.hx, hz: npc.hz, halfL: HALF_LENGTH, halfW: HALF_WIDTH };
         return [...strikers, ...moving].some((s) => {
           if (s.y > 2.5 || Math.abs(s.x - npc.x) > 12 || Math.abs(s.z - npc.z) > 12) return false;

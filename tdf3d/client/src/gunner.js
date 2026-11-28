@@ -3,36 +3,47 @@
 import * as THREE from 'three';
 import { material, part } from './parts.js';
 import { createGun } from './guns.js';
-import { headGeometry, headMaterial, personOf, variantOf, HEAD_SIZE } from './head.js';
+import { robotHead, robotTorso } from './police-robot.js';
+import { headGeometry, headMaterial, personOf, variantOf } from './head.js';
+import { custodianHelmet, jacketBands, cuffBand, HI_VIS } from './uniform.js';
 
 const ARM_LENGTH = 0.55;
 let hired = 0;
 
-// Someone other than an officer: { person, top, cap: false }. seat: how far
+// Someone other than an officer: { person, top }. seat: how far
 // back along the car they lean out. fixed: the only side their seat lets them
 // use (1 left, -1 right), or null to lean out of whichever faces the target.
-export function createGunner(car, look = null, seat = 0.35, fixed = null) {
+// robot: a police robot rather than an officer.
+export function createGunner(car, look = null, seat = 0.35, fixed = null, robot = false) {
   const variant = look ? null : variantOf(hired++);
   const person = look?.person ?? personOf(variant);
   const group = new THREE.Group();
-  const navy = material(look?.top ?? 0x16245c);
-  const skin = material(person.skin);
-  const dark = material(0x101010);
+  const police = !look && !robot;
+  const navy = material(robot ? 0x2b4c80 : look?.top ?? HI_VIS);
+  const skin = material(robot ? 0xdfe3e8 : person.skin);
   // Head and shoulders out of the window, leaning forwards.
   const body = new THREE.Group();
   group.add(body);
-  part(body, new THREE.BoxGeometry(0.34, 0.55, 0.28), navy, 0, 0, 0).rotation.x = 0.3;
-  const head = part(body, headGeometry(person), headMaterial(), 0.06, 0.45, 0.1);
-  if (look?.cap ?? true) part(head, new THREE.CylinderGeometry(0.14, 0.155, 0.09, 12), dark, 0, HEAD_SIZE.h - 0.02, 0);
+  const torso = robot ? robotTorso() : new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.55, 0.28), navy);
+  body.add(torso);
+  torso.rotation.x = 0.3;
+  if (police) jacketBands(torso, { w: 0.34, h: 0.55, d: 0.28 });
+  const head = robot ? robotHead() : new THREE.Mesh(headGeometry(person), headMaterial());
+  head.position.set(0.06, 0.45, 0.1);
+  body.add(head);
+  if (police) head.add(custodianHelmet());
   // The shoulder: everything under it points at the target.
   const arm = new THREE.Group();
   group.add(arm);
   part(arm, new THREE.BoxGeometry(0.12, 0.12, ARM_LENGTH), navy, 0, 0, ARM_LENGTH / 2);
   part(arm, new THREE.BoxGeometry(0.1, 0.1, 0.1), skin, 0, 0, ARM_LENGTH);
+  if (police) part(arm, new THREE.BoxGeometry(0.135, 0.135, 0.09), material(0xc9ced4), 0, 0, ARM_LENGTH * 0.72);
   let gun = null;
   let weapon = null;
   car.mesh.children[0].add(group);
 
+  // Where the windows are: further out and lower down, and longer, on a bus.
+  const [width, sill, long] = car.name === 'bus' ? [1.16, -0.45, 3] : [1, 0.72, 1];
   const aimAt = new THREE.Vector3();
   const centre = new THREE.Vector3();
   const along = new THREE.Vector3();
@@ -41,6 +52,7 @@ export function createGunner(car, look = null, seat = 0.35, fixed = null) {
     arm,
     head,
     variant,
+    robot,
     // Where a ray meets them: { distance, head, point } or null.
     hit(from, dir, reach) {
       car.mesh.position.copy(car.body.translation());
@@ -76,9 +88,9 @@ export function createGunner(car, look = null, seat = 0.35, fixed = null) {
       car.mesh.updateWorldMatrix(true, true);
       aimAt.copy(target);
       const side = fixed ?? (Math.sign(car.mesh.worldToLocal(aimAt.clone()).x) || -1);
-      body.position.set(side * 1.08, 0.72, seat);
+      body.position.set(side * (width + 0.08), sill, seat * long);
       body.rotation.z = -side * 0.35; // leaning out
-      arm.position.set(side * 1.3, 0.88, seat + 0.15);
+      arm.position.set(side * (width + 0.3), sill + 0.16, seat * long + 0.15);
       group.updateWorldMatrix(true, true);
       arm.lookAt(aimAt);
       arm.updateWorldMatrix(true, true);

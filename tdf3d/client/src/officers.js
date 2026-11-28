@@ -1,11 +1,14 @@
 // A police officer on foot: walks round vehicles, can be run over or shot, and
 // is otherwise a model with no solid body, only something a bullet can hit.
 import * as THREE from 'three';
+import { robotFigure } from './police-robot.js';
+import { HEAD_SIZE } from './head.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { material } from './parts.js';
 import { createRagdoll } from './ragdoll.js';
 import { createGun } from './guns.js';
-import { headGeometry, headMaterial, personOf, variantOf, HEAD_SIZE } from './head.js';
+import { headGeometry, headMaterial, personOf, variantOf } from './head.js';
+import { custodianHelmet, jacketBands, cuffBand, HI_VIS, TROUSERS } from './uniform.js';
 import { TORSO, HEAD, LEG, ARM, FOREARM, THIGH, elbowBend, kneeBend } from './people.js';
 
 export const OFFICER = { hp: 100, speed: 4.8, headshot: 3 };
@@ -158,9 +161,15 @@ const faceOf = (variant) => {
 };
 let recruits = 0;
 
-// look: { face: geometry, skin, top, bottom, cap }.
+// look: { face: geometry, skin, top, bottom, police }, or { robot: true }.
 function createFigure(scene, look) {
   const group = new THREE.Group();
+  if (look.robot) {
+    const figure = { group, ...robotFigure() };
+    for (const part of Object.values(figure).flat()) if (part !== group) group.add(part);
+    scene.add(group);
+    return figure;
+  }
   const navy = material(look.top);
   const dark = material(look.bottom);
   const skin = material(look.skin);
@@ -179,21 +188,45 @@ function createFigure(scene, look) {
     arms: [0, 1].map(() => add(hanging(ARM), navy)),
     forearms: [0, 1].map(() => add(hanging(FOREARM), skin)),
   };
-  if (look.cap) {
-    // A cap, which stays on the head.
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.155, 0.09, 12), dark);
-    cap.position.y = HEAD_SIZE.h - 0.02;
-    figure.head.add(cap);
+  if (look.police) {
+    figure.head.add(custodianHelmet()); // which stays on the head
+    jacketBands(figure.torso, TORSO);
+    for (const arm of figure.arms) cuffBand(arm, ARM.w, ARM.h);
+    // Long sleeves: the forearms are jacket, with hands at the ends.
+    for (const forearm of figure.forearms) {
+      forearm.material = navy;
+      cuffBand(forearm, FOREARM.w, FOREARM.h);
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.09, 0.085), skin);
+      hand.position.y = -FOREARM.h - 0.02;
+      forearm.add(hand);
+    }
+  }
+  // A jacket to the wrists, and a woollen hat.
+  if (look.sleeves) {
+    for (const forearm of figure.forearms) {
+      forearm.material = navy;
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.09, 0.085), skin);
+      hand.position.y = -FOREARM.h - 0.02;
+      forearm.add(hand);
+    }
+  }
+  if (look.hat !== undefined) {
+    const hat = new THREE.Mesh(new THREE.SphereGeometry(0.152, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      material(look.hat));
+    hat.name = 'hat';
+    hat.position.y = HEAD_SIZE.h * 0.38;
+    figure.head.add(hat);
   }
   scene.add(group);
   return figure;
 }
 
-// as: for someone who is not a police officer, { look, solid: false }.
+// as: for someone who is not a police officer, { look, solid: false }; or
+// { robot: true } for a police robot.
 export function createOfficer(scene, physics, spot, as = {}) {
   const variant = variantOf(recruits++);
-  const figure = createFigure(scene, as.look
-    ?? { face: faceOf(variant), skin: personOf(variant).skin, top: 0x16245c, bottom: 0x101010, cap: true });
+  const figure = createFigure(scene, as.look ?? (as.robot ? { robot: true } : null)
+    ?? { face: faceOf(variant), skin: personOf(variant).skin, top: HI_VIS, bottom: TROUSERS, police: true });
   const target = physics.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.35)
     .setTranslation(spot.x, 0.9, spot.z).setSensor(true).setCollisionGroups((GROUP << 16) | 0xffff));
   if (as.solid === false) target.setEnabled(false); // bullets pass by
@@ -210,6 +243,7 @@ export function createOfficer(scene, physics, spot, as = {}) {
 
   const officer = {
     variant, // which sort of person, as numbered in head.js
+    robot: Boolean(as.robot),
     figure: figure.group,
     x: spot.x,
     z: spot.z,

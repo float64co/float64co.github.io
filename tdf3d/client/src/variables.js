@@ -15,7 +15,7 @@ const TUNE_HELP = {
   mouse: 'mouse sensitivity',
 };
 
-export function createVariables({ garage, view, fps, traffic, clock, perf, resolution, radio }) {
+export function createVariables({ garage, view, fps, traffic, clock, perf, resolution, radio, lighting }) {
   // set() returns false if the value is not acceptable.
   const flag = (help, get, set) => ({
     help: `${help} (1|0)`,
@@ -62,6 +62,10 @@ export function createVariables({ garage, view, fps, traffic, clock, perf, resol
     var_perf: flag('where each frame goes, bottom right', () => perf.isOn(), (on) => perf.set(on)),
     var_resolution: ranged('drawing sharpness; lower is easier on the graphics card', 0.25, 1,
       () => resolution.get(), (n) => resolution.set(n)),
+    var_tonemap: flag('film-like tone mapping', () => lighting.tonemap, (on) => { lighting.tonemap = on; }),
+    var_sky: flag('moving sun, dawn, dusk and a graded sky', () => lighting.sky, (on) => { lighting.sky = on; }),
+    var_shading: flag('soft shadows under things and at the foot of walls', () => lighting.shading, (on) => { lighting.shading = on; }),
+    var_glow: flag('glow around lights', () => lighting.glow, (on) => { lighting.glow = on; }),
     var_time: {
       help: 'hour of day (0 to 24), or system',
       get: () => clock.setting(),
@@ -75,6 +79,7 @@ export function createVariables({ garage, view, fps, traffic, clock, perf, resol
     var_suit: flag('vapour suit mode', () => traffic.suit.on, (on) => { traffic.suit.on = on; }),
     var_squad: flag('Saif, Fleur and Jade follow you', () => traffic.squad.enabled, (on) => { traffic.squad.enabled = on; }),
     var_squad_suits: flag('vapour suits for the squad', () => traffic.squad.suits, (on) => { traffic.squad.suits = on; }),
+    var_gang: flag('a gang in black that attacks on sight', () => traffic.gang.enabled, (on) => { traffic.gang.enabled = on; }),
     var_police: flag('police', () => traffic.police.settings.enabled, (on) => {
       traffic.police.settings.enabled = on;
       traffic.wanted.allowed = on;
