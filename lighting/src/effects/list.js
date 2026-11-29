@@ -14,6 +14,9 @@ export const EFFECTS = [
     { key: 'sss', label: 'Subsurface scattering (wax)' },
     { key: 'iridescence', label: 'Iridescence (chrome)' },
   ] },
+  { group: 'Particles', items: [
+    { key: 'particles', label: 'Orbiting dust', webgpu: true },
+  ] },
   { group: 'Camera', items: [
     { key: 'dof', label: 'Depth of field', webgpu: true },
     { key: 'motionBlur', label: 'Motion blur', webgpu: true },

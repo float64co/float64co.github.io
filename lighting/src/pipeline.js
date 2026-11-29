@@ -14,7 +14,7 @@ import {
 // Builds a fresh post-processing graph for the given effect toggles. Rebuilding
 // from scratch means no effect state (jitter, history) leaks between settings.
 // `flags` are the number-key effects, `settings` the menu ones.
-export function createPipeline(renderer, scene, camera, flags, settings, { light, focusTarget }) {
+export function createPipeline(renderer, scene, camera, flags, settings, { light, focusTarget, particles }) {
   const pipeline = new THREE.RenderPipeline(renderer);
   const scenePass = pass(scene, camera, { samples: 0 });
   const owned = [scenePass];
@@ -81,6 +81,13 @@ export function createPipeline(renderer, scene, camera, flags, settings, { light
 
     color = convertToTexture(vec4(rgb, 1));
     if (flags.taa) color = own(traa(color, depth, motion, camera));
+    // After temporal AA, which would smear particles for lack of motion vectors.
+    if (settings.particles) {
+      const layer = particles.createLayer(scenePass.getTexture('depth'));
+      const dust = own(pass(layer.scene, camera, { samples: 0 }));
+      owned.push(layer);
+      color = convertToTexture(vec4(color.rgb.add(dust.getTextureNode().rgb), 1));
+    }
     if (settings.motionBlur) color = convertToTexture(applyMotionBlur(color, motion));
     if (settings.dof) color = convertToTexture(depthOfField(own, color, scenePass.getViewZNode(), camera, focusTarget));
     if (settings.exposure) exposure = own(autoExposure(renderer, scenePass.getTexture('output')));

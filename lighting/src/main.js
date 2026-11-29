@@ -7,6 +7,7 @@ import { createPathTracer } from './tracer/tracer.js';
 import { createDetector, MANY } from './detect.js';
 import { createMenu } from './menu.js';
 import { defaultSettings } from './effects/list.js';
+import { createParticles } from './effects/particles.js';
 
 const status = document.getElementById('status');
 const fail = (message) => { status.textContent = `Error: ${message}`; };
@@ -33,9 +34,11 @@ async function main() {
   const toggles = { Digit1: 'gi', Digit2: 'ssr', Digit3: 'taa', Digit4: 'bloom' };
   const labels = { gi: 'GI+AO', ssr: 'reflections', taa: 'TAA', bloom: 'bloom' };
   const settings = defaultSettings();
+  const particles = createParticles(renderer);
   let controls = null;
   const buildPipeline = () => createPipeline(renderer, scene, camera, flags, settings, {
     light: world.coreLight,
+    particles,
     focusTarget: () => controls?.heldMesh() ?? meshes[0],
   });
   let pipeline = buildPipeline();
@@ -144,7 +147,7 @@ async function main() {
 
   const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
   const backend = isWebGPU ? 'WebGPU' : 'WebGL 2 fallback';
-  let frames = 0, since = performance.now();
+  let frames = 0, since = performance.now(), last = since;
 
   // The scene stays hidden while the startup check runs.
   const detect = createDetector(isWebGPU ? renderer.backend.device : null);
@@ -153,6 +156,8 @@ async function main() {
 
   renderer.setAnimationLoop(() => {
     const now = performance.now();
+    const elapsed = (now - last) / 1000;
+    last = now;
     if (startCount === null) {
       startCount = detect(() => pipeline.render());
       if (startCount === null) return;
@@ -180,6 +185,7 @@ async function main() {
     controls.update();
     if (!tracing) {
       world.update();
+      if (settings.particles) particles.step(paused ? 0 : elapsed, meshes, specs);
       pipeline.render();
       frames++;
     } else if (!busy) {
