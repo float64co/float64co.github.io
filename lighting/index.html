@@ -22,6 +22,7 @@
     #menu legend { padding: 0 4px 0 0; color: #8d97ad; }
     #menu label { display: block; cursor: pointer; white-space: nowrap; }
     #menu input { width: 9px; height: 9px; margin: 0 3px 0 0; vertical-align: -1px; }
+    body.bare .hud, body.bare #menu { display: none; }
   </style>
   <!-- Relative paths only, so the folder works from any subdirectory. -->
   <script type="importmap">
@@ -41,7 +42,7 @@
   <div id="help" class="hud">
     Drag an object to move it, release to throw · wheel while dragging pushes and pulls it<br>
     Drag empty space to orbit the camera · wheel to zoom<br>
-    + / − add or remove objects · T path tracer · Space pause · O orbit assist · R reset · 1–4 toggle lighting effects · M effects menu
+    + / − add or remove objects · T path tracer · Space pause · O orbit assist · R reset · 1–4 toggle lighting effects · M effects menu · H hide text
   </div>
   <script type="module" src="./src/main.js"></script>
 </body>

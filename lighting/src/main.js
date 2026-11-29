@@ -127,6 +127,7 @@ async function main() {
     if (e.code === 'KeyO') send({ type: 'assist', value: (assist = !assist) });
     if (e.code === 'KeyR') reset();
     if (e.code === 'KeyM') menu.flip();
+    if (e.code === 'KeyH') document.body.classList.toggle('bare');
     if (e.code === 'Equal' || e.code === 'NumpadAdd') addBody();
     if (e.code === 'Minus' || e.code === 'NumpadSubtract') removeBody();
     if (e.code === 'KeyT') toggleTracer();
