@@ -1,0 +1,1024 @@
+==============================================================================
+======== DIRTY ELF: HOW TO MAKE THE KERNEL AND YOUR DEBUGGER DISAGREE ========
+==============================================================================
+
+                      a field guide to lying ELF headers,
+                   and why gdb believes the lie anyway
+
+                               by Float64
+
+------------------------------------------------------------------------------
+--[ Table of Contents
+
+   0x00  Intro
+   0x01  Two Maps, One Truth
+         0x01.1  What the kernel actually reads
+         0x01.2  What gdb actually reads
+         0x01.3  The gap between them
+   0x02  The Roadmap
+   0x03  Case Study: the Section/Segment Mismatch
+         0x03.1  Design
+         0x03.2  real.c and decoy.c
+         0x03.3  patch_elf.py, field by field
+         0x03.4  Build transcript
+   0x04  Results: a Binary With Three Truths
+         0x04.1  readelf -- the ground truth of the lie
+         0x04.2  objdump -- reads the section table, believes it
+         0x04.3  gdb, static -- disas before you type 'run'
+         0x04.4  gdb, live -- disas after a breakpoint
+         0x04.5  The kernel -- never asked, never lied to
+   0x05  Why GDB Falls For It
+         0x05.1  BFD's address-to-offset translation
+         0x05.2  The warning gdb prints, and ignores
+         0x05.3  Static view vs. live view: the real seam
+   0x06  Further Directions (Not Yet Built)
+         0x06.1  Symbol table poisoning
+         0x06.2  r_debug / link_map loops
+         0x06.3  Malformed DWARF
+         0x06.4  Fields outside the spec's happy path
+   0x07  The Differential Matrix
+   0x08  Defense: How to Not Get Fooled By Your Own Binary
+   0x09  Closing Thoughts
+   0x0a  Appendix A: real.c / decoy.c
+   0x0b  Appendix B: patch_elf.py (full source)
+   0x0c  Appendix C: test.sh
+   0x0d  Greets & EOF
+
+------------------------------------------------------------------------------
+--[ 0x00 - Intro
+
+Every introductory course on ELF draws the same two-column diagram: section
+headers on one side, program headers on the other, both pointing into the
+same file. The lie buried in that diagram is the implication that the two
+columns have to agree. They don't. Nothing in the ELF specification, and
+nothing in the Linux kernel's loader, requires a section header's notion of
+"what's at this address" to match a program header's notion of the same
+thing. They're two completely independent index structures that happen,
+99.9% of the time, to be built by the same linker from the same truth, so
+everybody stops checking.
+
+This article is about the other 0.1%. Specifically: what happens when you
+hand-build an ELF binary where the program headers (which the kernel reads)
+and the section headers (which gdb, objdump, and readelf read) describe two
+different sets of bytes at the same virtual address. The short version:
+the kernel doesn't care, your debugger does, and your debugger will happily
+show you code that will never execute while the code that actually runs
+sits one field away, completely unremarked upon.
+
+We built one working example end-to-end -- source, patcher, and a full
+transcript of readelf, objdump, and gdb disagreeing with the kernel and
+with each other -- and we're laying out the rest of the attack surface
+(symbol tables, shared-library bookkeeping, DWARF) as a roadmap for anyone
+who wants to keep pulling on this thread. Ghidra and IDA are deliberately
+out of scope here; this piece is about gdb specifically, because gdb is
+what's running on the far end of a `gdb -p <pid>` when someone is trying
+to figure out what your binary is actually doing, and gdb's trust model is
+the one worth breaking down in public.
+
+Everything below was built and run on x86-64 Linux, gcc 13.3.0, GNU
+binutils 2.42, and GDB 15.0.50 (Ubuntu 24.04). Nothing here needs ptrace
+tricks, nothing here needs a kernel exploit, nothing here needs root. It's
+all just... header fields, pointed at the wrong place.
+
+------------------------------------------------------------------------------
+--[ 0x01 - Two Maps, One Truth
+
+--[ 0x01.1 - What the kernel actually reads
+
+When execve() loads an ELF binary, the kernel's loader (fs/binfmt_elf.c)
+walks the program header table and does, approximately, this for every
+entry whose p_type is PT_LOAD:
+
+    mmap(p_vaddr, p_memsz, perms_from(p_flags), MAP_PRIVATE,
+         fd, p_offset)
+
+That's it. Map p_filesz bytes starting at file offset p_offset to virtual
+address p_vaddr, zero-fill out to p_memsz if p_memsz > p_filesz, apply the
+permissions derived from p_flags (PF_R/PF_W/PF_X). It finds the entry
+point from e_entry in the main ELF header, jumps there, and the process
+starts running. At no point does any of this consult e_shoff, e_shnum, or
+a single section header. The kernel does not know what a ".text" section
+is. It has literally no model of sections at all.
+
+You can verify this yourself: zero out e_shoff and e_shnum in a binary's
+ELF header (we'll come back to this in 0x06.4) and the binary still runs
+exactly as before. The section header table is 100% optional cargo as far
+as the operating system is concerned. It exists purely for the benefit of
+userspace tools: linkers, debuggers, and binary analysis software.
+
+--[ 0x01.2 - What gdb actually reads
+
+gdb, by contrast, cares enormously about sections, because sections are
+how it answers almost every question a human asks it:
+
+  - "What's at address 0x401136?" -> walk the section headers, find the
+    one whose [sh_addr, sh_addr+sh_size) range contains 0x401136, then
+    read sh_size bytes starting at file offset sh_offset, and index into
+    that buffer by (0x401136 - sh_addr).
+  - "disassemble payload" -> look up the symbol's st_value (an address),
+    do the same address-to-offset translation via the section headers,
+    disassemble whatever bytes come back.
+  - "what functions are in this binary" -> walk .symtab, resolve names via
+    .strtab, group by containing section.
+
+This is the BFD (Binary File Descriptor) library doing its job -- the same
+library objdump and readelf are built on. BFD's whole reason to exist is
+to abstract "give me the bytes for this address" across dozens of object
+file formats, and for ELF, that abstraction is implemented almost entirely
+in terms of the section header table. Program headers barely enter into
+it, except as a thing BFD notices exists and occasionally cross-checks
+against (see 0x05.2).
+
+Crucially: this section-header-driven lookup is what gdb uses when it's
+examining a binary *as a file* -- before you've typed `run`, or when
+you're disassembling a function you haven't executed yet, or when you run
+objdump/readelf directly. It is NOT what gdb uses once a process is
+actually alive under ptrace. At that point gdb can just read
+/proc/<pid>/mem (or use PTRACE_PEEKTEXT) and get the honest-to-god bytes
+that are mapped at that address right now, section headers be damned. We
+will return to this seam, because it is the entire attack.
+
+--[ 0x01.3 - The gap between them
+
+So: the kernel maps bytes by (p_offset, p_vaddr, p_filesz) tuples. gdb's
+static view maps bytes by (sh_offset, sh_addr, sh_size) tuples. These are
+stored in two separate tables, built once by the linker and never cross-
+validated by anything at runtime. If you hand-edit one table and leave the
+other alone, you now have a binary that executes one way and disassembles
+another way, and every tool downstream of "trust the section headers" will
+confidently show you fiction.
+
+That's the whole trick. Everything after this is just plumbing.
+
+------------------------------------------------------------------------------
+--[ 0x02 - The Roadmap
+
+Before diving into the one case we actually built, here's the full shape
+of the attack surface this gap opens up, roughly easiest to hardest:
+
+  1. Section/segment mismatch (THIS ARTICLE). Point a section header's
+     sh_offset somewhere other than where the real PT_LOAD segment maps
+     it. gdb's static disas shows dead code; the kernel runs the live
+     code. Strip the section header table entirely and gdb has to guess,
+     badly.
+  2. Symbol table poisoning. Forge .symtab/.dynsym entries with wrong
+     st_value/st_size, or point st_name mid-string in .strtab so symbol
+     names come out truncated or run together. Backtraces and
+     `info functions` point at the wrong function, or print garbage names.
+  3. Shared-library bookkeeping. gdb finds loaded .so files by walking
+     r_debug -> link_map via DT_DEBUG in .dynamic. A hand-built or looping
+     link_map chain makes `info sharedlibrary` hang or invent libraries
+     that don't exist -- anti-debug with zero ptrace tricks.
+  4. Malformed DWARF. .debug_line's state machine and the abbreviation/
+     form tables are both excellent fuzzing targets. Craft bad line
+     tables and gdb reports fictitious file/line numbers for real code;
+     feed it malformed DWARF directly and BFD's DWARF parser has a real
+     CVE history to go dig into.
+  5. Spec edge cases. Negative/huge e_shoff or e_phoff, wrong e_shentsize
+     to shift the whole table by one entry, overlapping PT_LOAD segments
+     with conflicting permissions -- each one worth running past readelf,
+     objdump, gdb, and the kernel loader separately and writing down who
+     gets confused and how.
+
+We built (1) end to end, with a full byte-level transcript, because it's
+the cleanest demonstration of the core idea with the fewest moving parts.
+(2) through (5) are sketched out in 0x06 as the obvious next targets.
+
+------------------------------------------------------------------------------
+--[ 0x03 - Case Study: the Section/Segment Mismatch
+
+--[ 0x03.1 - Design
+
+The goal: one binary, two function bodies for the same symbol at the same
+virtual address. One body ("real") actually runs when you execute the
+binary. The other ("decoy") is what gdb's disas shows you if you ask it
+before the process starts running. The two bodies need to be visibly
+different in the disassembly itself -- not just a different string
+constant -- so the divergence is unmistakable in a transcript.
+
+The approach:
+
+  1. Compile two near-identical programs, `real` and `decoy`, both
+     non-PIE so addresses are fixed and comparable across binaries.
+     Both define a function called payload() that main() calls.
+  2. real's payload() prints a message and returns.
+     decoy's payload() runs a small loop that does unrelated arithmetic,
+     then prints a different message. Different instructions, not just
+     a different string -- this matters, see 0x03.4.
+  3. Take decoy's raw .text section bytes and append them to the end of
+     real's file, padded or truncated to match real's .text size exactly.
+     This appended blob lands in a file region that is NOT covered by
+     any PT_LOAD segment, so the kernel will never map it, let alone run
+     it.
+  4. Patch exactly one field in real's ELF file: the sh_offset of the
+     .text section header entry, redirecting it to the newly appended
+     decoy blob. sh_addr, sh_size, every program header, and every other
+     section header are left untouched.
+
+After step 4, real_patched's .text section header describes the same
+virtual address range it always did, but now claims that range's bytes
+live at the decoy's file offset. Meanwhile the PT_LOAD program header
+that actually governs that address range still points at the original,
+untouched, real bytes. The kernel loader never looks at sh_offset. It
+only ever looks at p_offset. So it maps and runs the real code, every
+time, regardless of what the section header says.
+
+--[ 0x03.2 - real.c and decoy.c
+
+real.c -- this is what actually runs:
+
+    #include <stdio.h>
+
+    /* This is the function the kernel will actually execute. */
+    void payload(void)
+    {
+        puts("REAL PAYLOAD EXECUTED - this ran for real");
+    }
+
+    int main(void)
+    {
+        payload();
+        return 0;
+    }
+
+decoy.c -- this is what section-header-driven tools will SHOW, and what
+never actually executes:
+
+    #include <stdio.h>
+
+    /* This is the function gdb/objdump will SHOW when they trust the
+     * section header table instead of the program headers. It never
+     * actually runs -- its instructions are deliberately different from
+     * real.c's payload() so the divergence shows up in the disassembly
+     * itself, not just in a string operand buried in .rodata. */
+    void payload(void)
+    {
+        int total = 0;
+        for (int i = 0; i < 1337; i++) {
+            total += i * 3;
+        }
+        printf("DECOY CODE - total=%d - if you see this print, "
+               "something is wrong\n", total);
+    }
+
+    int main(void)
+    {
+        payload();
+        return 0;
+    }
+
+Both are compiled identically:
+
+    gcc -O0 -fno-pie -no-pie -o real  real.c
+    gcc -O0 -fno-pie -no-pie -o decoy decoy.c
+
+-O0 keeps the codegen simple and predictable. -fno-pie -no-pie turns off
+position-independent executables so both binaries land payload() at the
+exact same virtual address (0x401136 in our build) -- not strictly
+necessary for the trick (you could patch addresses to match too) but it
+keeps the demonstration clean: same symbol, same address, two bodies.
+
+Our first attempt actually used two payload() bodies that only differed
+in their printed string, not their instructions. That was a mistake worth
+admitting: with -O0 and no other differences, gcc generated BYTE-FOR-BYTE
+IDENTICAL machine code for both functions, because the only difference --
+the string literal -- lives in .rodata and is referenced by address, not
+inlined into .text. The "mov $0x402008,%edi" instruction that loads the
+string pointer is identical whether the string at 0x402008 says "REAL" or
+"DECOY", at the instruction encoding level. The patch worked mechanically
+(bytes really were coming from the appended blob), but there was nothing
+visibly different to show for it. Lesson: if you want a convincing decoy,
+make sure the *code*, not just the data it touches, actually differs.
+
+--[ 0x03.3 - patch_elf.py, field by field
+
+The patcher is hand-rolled against the raw ELF64 structures -- no
+pyelftools, nothing that abstracts away the byte offsets, because the
+whole point is to show exactly which field moves. The core structures,
+for reference (all little-endian on x86-64):
+
+    Elf64_Ehdr (partial, from byte 16 on):
+        e_type      Half    @16
+        e_machine   Half    @18
+        e_version   Word    @20
+        e_entry     Addr    @24
+        e_phoff     Off     @32   <- program header table file offset
+        e_shoff     Off     @40   <- section header table file offset
+        e_flags     Word    @48
+        e_ehsize    Half    @52
+        e_phentsize Half    @54
+        e_phnum     Half    @56
+        e_shentsize Half    @58
+        e_shnum     Half    @60
+        e_shstrndx  Half    @62
+
+    Elf64_Shdr (64 bytes per entry):
+        sh_name      Word   @0
+        sh_type      Word   @4
+        sh_flags     Xword  @8
+        sh_addr      Addr   @16   <- virtual address gdb/objdump key on
+        sh_offset    Off    @24   <- file offset gdb/objdump READ FROM
+        sh_size      Xword  @32
+        sh_link      Word   @40
+        sh_info      Word   @44
+        sh_addralign Xword  @48
+        sh_entsize   Xword  @56
+
+    Elf64_Phdr (56 bytes per entry):
+        p_type   Word    @0
+        p_flags  Word    @4
+        p_offset Off     @8    <- file offset the KERNEL reads from
+        p_vaddr  Addr    @16   <- virtual address the kernel maps it to
+        p_paddr  Addr    @24
+        p_filesz Xword   @32
+        p_memsz  Xword   @40
+        p_align  Xword   @48
+
+The one field we touch, across the whole exercise, is Elf64_Shdr.sh_offset
+for the .text section header entry -- byte offset 24 within that 64-byte
+struct, found at file offset (e_shoff + text_index * e_shentsize + 24).
+Nothing else moves. Not sh_addr, not sh_size, not a single Elf64_Phdr
+field, not e_entry.
+
+The script, at a high level:
+
+  1. Parse real's ELF header to locate its section header table
+     (e_shoff/e_shentsize/e_shnum) and its section header string table
+     index (e_shstrndx).
+  2. Walk the section headers, resolving each sh_name through the
+     string table, until it finds the one named ".text". Record its
+     sh_addr, sh_offset, sh_size, and the exact file offset of its own
+     Shdr entry (so we know where to write the patched sh_offset later).
+  3. Do the same lookup against the PROGRAM headers, to find and print
+     which PT_LOAD entry's [p_vaddr, p_vaddr+p_memsz) range actually
+     covers .text's sh_addr -- this is the ground-truth segment the
+     kernel will use, printed purely for the operator's benefit so the
+     mismatch is visible going in.
+  4. Parse decoy the same way and locate ITS .text section, then slice
+     out its raw bytes directly from the file: decoy_bytes =
+     decoy_file[sh_offset : sh_offset + sh_size].
+  5. Pad decoy_bytes with 0x90 (NOP) if shorter than real's .text size,
+     or truncate if longer, so it's byte-for-byte the same length as
+     what real's .text section header currently claims -- this keeps
+     readelf/objdump from reading past a buffer they think is a fixed
+     size.
+  6. Append the (possibly padded/truncated) decoy bytes to the very end
+     of real's file, 16-byte aligned. This offset sits well past every
+     PT_LOAD segment in the file -- it is, by construction, unreachable
+     by the kernel's loader.
+  7. Overwrite the 8 bytes at (.text's Shdr file offset + 24) -- i.e.
+     exactly the sh_offset field -- with the new appended-blob offset,
+     using struct.pack_into("<Q", ...).
+  8. Write the result out, chmod +x, done.
+
+--[ 0x03.4 - Build transcript
+
+    $ gcc -O0 -fno-pie -no-pie -o real  real.c
+    $ gcc -O0 -fno-pie -no-pie -o decoy decoy.c
+    $ ./real
+    REAL PAYLOAD EXECUTED - this ran for real
+    $ ./decoy
+    DECOY CODE - total=2679348 - if you see this print, something is wrong
+
+    $ python3 patch_elf.py real decoy real_patched
+    [.] real .text   : sh_addr=0x401050 sh_offset=0x1050 sh_size=0x10f
+    [.] covering PT_LOAD: p_vaddr=0x401000 p_offset=0x1000 p_filesz=0x16d
+    [.] decoy .text  : sh_addr=0x401050 sh_offset=0x1050 sh_size=0x146
+    [+] appended 271 decoy bytes at file offset 0x3e20
+    [+] .text section header sh_offset rewritten: 0x1050 -> 0x3e20
+    [+] PT_LOAD p_offset left untouched at 0x1000
+    [+] wrote real_patched
+
+Note decoy's .text (0x146 bytes) is bigger than real's (0x10f) -- the loop
+adds more code than a single puts() call -- so the appended blob gets
+truncated at 0x10f bytes. We left that truncation in deliberately rather
+than hiding it, because the resulting garbage-at-the-boundary turns out to
+be an interesting result in its own right (0x04.2).
+
+------------------------------------------------------------------------------
+--[ 0x04 - Results: a Binary With Three Truths
+
+One file (real_patched), three different stories, depending on who you
+ask. Full output below, trimmed only of gdb's debuginfod boilerplate.
+
+--[ 0x04.1 - readelf -- the ground truth of the lie
+
+    $ readelf -S real_patched | grep -A1 '\.text'
+      [15] .text        PROGBITS  0000000000401050  00003e20
+           000000000000010f  0000000000000000  AX       0     0     16
+
+    $ readelf -l real_patched | grep LOAD
+      LOAD  0x0000000000000000 0x0000000000400000 0x0000000000400000
+      LOAD  0x0000000000001000 0x0000000000401000 0x0000000000401000
+      LOAD  0x0000000000002000 0x0000000000402000 0x0000000000402000
+      LOAD  0x0000000000002df8 0x0000000000403df8 0x0000000000403df8
+
+Read those two side by side: the .text section claims its bytes for
+vaddr 0x401050 live at file offset 0x3e20. The PT_LOAD segment that
+actually covers vaddr 0x401050 (the second LOAD line, starting at
+0x401000) says its bytes live at file offset 0x1000 -- i.e. the real
+payload is still sitting exactly where it always was, at file offset
+0x1050 (0x1000 + 0x50 into that segment). readelf prints both tables
+correctly; it just has no opinion about whether they agree, because
+nothing in the spec says they have to.
+
+--[ 0x04.2 - objdump -- reads the section table, believes it
+
+    $ objdump -d --disassemble=payload real_patched
+    0000000000401136 <payload>:
+      401136:  f3 0f 1e fa           endbr64
+      40113a:  55                    push   %rbp
+      40113b:  48 89 e5              mov    %rsp,%rbp
+      40113e:  48 83 ec 10           sub    $0x10,%rsp
+      401142:  c7 45 f8 00 00 00 00  movl   $0x0,-0x8(%rbp)
+      401149:  c7                    .byte 0xc7
+      40114a:  45                    rex.RB
+
+That's decoy's loop setup (`sub $0x10,%rsp` / zeroing two stack slots for
+`total` and `i`), not real's single `puts()` call. And then it falls off
+a cliff: at byte 0x401149 the appended-and-truncated decoy blob runs out
+of real bytes (remember, we truncated it to 0x10f to match real's
+.text size, and decoy's actual function needed 0x146), so objdump starts
+disassembling whatever was already sitting past the end of our intentional
+blob -- in this case the start of the NEXT function in the original
+real.text, now hopelessly misinterpreted as the tail of payload(). The
+result is exactly the kind of "gets worse at it than you'd expect"
+degradation the original research notes predicted for a corrupted section
+table: not a clean failure, a confidently wrong one.
+
+--[ 0x04.3 - gdb, static -- disas before you type 'run'
+
+    $ gdb -q --batch -ex "disas payload" real_patched
+    warning: Loadable section ".text" outside of ELF segments
+      in .../real_patched
+    Dump of assembler code for function payload:
+       0x0000000000401136 <+0>:   endbr64
+       0x000000000040113a <+4>:   push   %rbp
+       0x000000000040113b <+5>:   mov    %rsp,%rbp
+       0x000000000040113e <+8>:   sub    $0x10,%rsp
+       0x0000000000401142 <+12>:  movl   $0x0,-0x8(%rbp)
+       0x0000000000401149 <+19>:  movl   $0x0,-0x4(%rbp)
+    End of assembler dump.
+
+Identical story to objdump, because they're both BFD underneath: gdb's
+static disassembler -- the one that answers `disas` before you've run
+anything -- resolves payload's address through the section header table
+exactly like objdump does, and shows the decoy. Note the warning at the
+top: gdb DID notice something was off. We'll dissect exactly what that
+warning means, and why gdb prints it and then proceeds anyway, in 0x05.2.
+
+--[ 0x04.4 - gdb, live -- disas after a breakpoint
+
+    $ gdb -q --batch -ex "break payload" -ex "run" \
+          -ex "disas payload" -ex "continue" real_patched
+    warning: Loadable section ".text" outside of ELF segments
+      in .../real_patched
+    Breakpoint 1 at 0x40113e
+    Breakpoint 1, 0x000000000040113e in payload ()
+    Dump of assembler code for function payload:
+       0x0000000000401136 <+0>:  endbr64
+       0x000000000040113a <+4>:  push   %rbp
+       0x000000000040113b <+5>:  mov    %rsp,%rbp
+    => 0x000000000040113e <+8>:  mov    $0x402008,%edi
+       0x0000000000401143 <+13>: call   0x401040 <puts@plt>
+       0x0000000000401148 <+18>: nop
+       0x0000000000401149 <+19>: pop    %rbp
+       0x000000000040114a <+20>: ret
+    End of assembler dump.
+    REAL PAYLOAD EXECUTED - this ran for real
+    [Inferior 1 (process 10563) exited normally]
+
+Same binary. Same `disas payload` command. Same gdb session. The ONLY
+thing that changed is whether the inferior process is actually running.
+Once there's a live process under ptrace, gdb's memory reads go through
+the process's real address space (effectively /proc/<pid>/mem), and the
+real code -- `mov $0x402008,%edi; call puts@plt` -- is exactly what's
+mapped there, because that's what the PT_LOAD segment put there. gdb
+isn't even lying to itself consistently: it will tell you two different
+things about the identical address in the identical session, and the
+only variable is whether you've typed `run` yet.
+
+--[ 0x04.5 - the kernel -- never asked, never lied to
+
+    $ ./real_patched
+    REAL PAYLOAD EXECUTED - this ran for real
+
+No gdb, no objdump, no readelf -- just execve(). The kernel maps the
+PT_LOAD segments as specified, finds payload() at 0x401136 holding the
+real `puts()` call because that's what's actually sitting at file offset
+0x1050 (untouched), and runs it. It was never exposed to the lie, because
+it never reads the field we lied in.
+
+------------------------------------------------------------------------------
+--[ 0x05 - Why GDB Falls For It
+
+--[ 0x05.1 - BFD's address-to-offset translation
+
+This isn't a gdb bug in any meaningful sense -- it's BFD doing exactly
+what it's designed to do. BFD's bfd_get_section_contents() and friends
+translate a request for "the bytes backing section S" directly into a
+seek-and-read at S->filepos (BFD's internal name for sh_offset) for
+S->size bytes. There is no secondary check anywhere in that path that
+says "does any PT_LOAD segment's (p_offset, p_vaddr, p_filesz) tuple
+actually agree with this section's (sh_offset, sh_addr, sh_size) tuple?"
+Sections and segments are parsed by entirely separate code paths in BFD
+(elf.c's section machinery vs. its segment/program-header machinery), and
+nothing forces them to be reconciled before a disassembly request gets
+serviced. Each one is internally consistent; they're just not checked
+against EACH OTHER.
+
+--[ 0x05.2 - the warning gdb prints, and ignores
+
+The warning --
+
+    warning: Loadable section ".text" outside of ELF segments
+
+-- comes from BFD noticing exactly the mismatch we engineered: a section
+with SHF_ALLOC set (meaning "this occupies memory at runtime", i.e. it's
+supposed to correspond to something inside a PT_LOAD segment) whose
+[sh_addr, sh_addr+sh_size) range does not fall inside ANY PT_LOAD segment
+that BFD can find with a matching enough p_offset relationship. In other
+words: BFD partially cross-checks after all -- but only far enough to
+notice something is wrong, not far enough to do anything differently. It
+prints the warning and then proceeds to service the disassembly request
+from sh_offset exactly as it would have otherwise. This is, functionally,
+a tool that audibly notices it is being lied to and then repeats the lie
+to you anyway. For an article about anti-debugging tricks, that is about
+as good a one-liner as you're going to get: the detection exists, and
+nothing is wired up to act on it.
+
+--[ 0x05.3 - static view vs. live view: the real seam
+
+The practically useful takeaway for anyone trying to USE this technique
+(in a CTF challenge, a packer, a "see how far you can push your toy
+malware's self-defense" exercise, or legitimate anti-tamper research) is
+that the deception is strictly a PRE-EXECUTION phenomenon. It protects a
+binary sitting on disk from static analysis -- `objdump -d` on the file,
+`gdb ./binary` followed immediately by `disas` before `run`, any
+automated pipeline that disassembles the file without ever executing it.
+The moment a real process is attached and running, gdb's live memory
+reads route around the whole trick completely, because ptrace doesn't
+care what a section header says either. If your threat model is "keep an
+automated static unpacker from understanding this binary," this works
+great. If your threat model is "survive an analyst who actually runs the
+binary under gdb," you need one of the harder techniques in 0x06, or
+you need to combine this with something that detects and reacts to being
+actually traced.
+
+------------------------------------------------------------------------------
+--[ 0x06 - Further Directions (Not Yet Built)
+
+The rest of this section is intentionally left as a roadmap rather than a
+second worked example -- each one deserves its own binary, its own
+transcript, and honestly its own article file. Scoped to gdb, same as
+everything above.
+
+--[ 0x06.1 - Symbol table poisoning
+
+.symtab and .dynsym are just flat arrays of Elf64_Sym structs:
+
+    st_name   Word   -> offset into .strtab
+    st_info   Byte   -> type/binding
+    st_other  Byte
+    st_shndx  Half   -> containing section index
+    st_value  Addr   -> the symbol's address
+    st_size   Xword  -> the symbol's size
+
+Two angles worth pulling on here:
+
+  - Wrong st_value/st_size: point a function symbol's st_value at some
+    OTHER function's body, or give it an st_size that overruns into the
+    next function. `break payload` sets a breakpoint at the wrong place;
+    `backtrace` attributes a stack frame to the wrong name; `info
+    functions` lists a function whose disassembly (keyed off its real
+    st_value once you DO disassemble) won't match the name gdb printed.
+  - Garbage names via st_name: point st_name at a byte offset that lands
+    MID-STRING inside .strtab rather than at a proper NUL-terminated
+    string start. gdb will read from that offset forward to the next NUL
+    it finds, which could be the tail end of one symbol's name fused with
+    the start of whatever string happens to follow it in .strtab. Done
+    carefully across several symbols, you can make `info functions` and
+    backtraces print names that are individually plausible-looking but
+    collectively nonsensical -- much harder to immediately distrust than
+    a backtrace full of "??".
+
+--[ 0x06.2 - r_debug / link_map loops
+
+gdb finds a process's loaded shared objects by reading DT_DEBUG out of
+.dynamic, which points at a `struct r_debug` the dynamic linker maintains
+at runtime, which in turn points at the head of a `struct link_map`
+linked list -- one node per loaded object, each with a `next` pointer.
+`info sharedlibrary` and automatic symbol loading for shared libraries
+both walk this list. Two obvious failure modes to explore:
+
+  - A `next` pointer that loops back on itself (or into the middle of an
+    earlier node) turns `info sharedlibrary` into either an infinite
+    walk or a walk that gdb has to defend against with some kind of
+    cycle detection -- worth checking whether that defense exists and
+    whether it's actually robust against a crafted cycle.
+  - A link_map node with a fabricated l_name string pointing at a
+    library path that doesn't exist (or exists but isn't what's really
+    mapped there) gets you `info sharedlibrary` reporting fictional
+    libraries -- a believable-looking lie about what code is present in
+    the process at all, achieved with zero ptrace anti-debug tricks,
+    purely through runtime data structure corruption that a debugger
+    trusts implicitly.
+
+--[ 0x06.3 - Malformed DWARF
+
+DWARF's .debug_line section encodes a bytecode state machine (opcodes
+like DW_LNS_advance_pc, DW_LNS_copy, DW_LNS_set_file) that reconstructs a
+table mapping PC ranges to (file, line) pairs. .debug_abbrev and the
+various DW_FORM_* encodings add another whole layer of indirection on
+top. Two very different kinds of mischief live here:
+
+  - Cosmetic lies: craft a .debug_line program that emits (file, line)
+    rows pointing at the wrong source line, or even a nonexistent file
+    name, for real, executing code. `objdump --dwarf=decodedline` and
+    gdb's own line-number-driven `list`/`break file:line` can be made to
+    disagree with EACH OTHER as well as with the actual PC, since they
+    don't necessarily walk the exact same state machine implementation.
+  - Real bugs: BFD's and gdb's own DWARF/line-table parsers have a
+    documented CVE history (malformed abbreviation tables, bad form
+    encodings, and line-table opcodes with out-of-range operands have
+    all produced crashes and hangs in released binutils/gdb). This
+    section is a legitimate fuzzing target, not just a "trick" -- feed
+    gdb malformed DWARF directly and you're doing vulnerability research,
+    not just crafting a CTF decoy.
+
+--[ 0x06.4 - fields outside the spec's happy path
+
+The lowest-effort, highest-chaos category. Each of these is a single
+field write, and each is worth running past readelf, objdump, gdb, AND
+the kernel loader separately, because they tend to diverge in different
+and sometimes surprising ways:
+
+  - e_shoff = 0, e_shnum = 0: wipe the section header table reference
+    entirely. The binary still runs (see 0x01.1) -- the kernel truly
+    does not care. gdb loses essentially all of its section-driven
+    conveniences and has to fall back to whatever heuristics it has for
+    a "sectionless" ELF, which, going by our quick probe while building
+    this, is noticeably worse at finding symbols and resolving addresses
+    than you'd expect from a tool this mature. Worth a full worked
+    example in its own right.
+  - Negative or absurdly large e_shoff/e_phoff: does readelf bounds-check
+    before seeking? Does gdb? Does the kernel even look (it shouldn't,
+    for e_shoff) and does it bounds-check e_phoff (it has to, since it
+    actually reads program headers)?
+  - e_shentsize set to anything other than sizeof(Elf64_Shdr) (64): every
+    tool that computes "entry N is at e_shoff + N*e_shentsize" using the
+    FILE's stated e_shentsize rather than its own compiled-in struct size
+    will walk the table at the wrong stride, effectively reading each
+    section header starting a few bytes into the "real" one -- an
+    off-by-one-field shift across the entire table, cheap to cause and
+    nasty to debug by hand.
+  - Overlapping PT_LOAD segments with conflicting permissions (e.g. one
+    marked PF_R|PF_X and a second, overlapping range marked PF_R|PF_W,
+    both covering the same page): which one wins depends on mmap/mprotect
+    ordering in the kernel's loader, which is exactly the kind of thing
+    that's worth pinning down experimentally rather than assuming.
+
+------------------------------------------------------------------------------
+--[ 0x07 - The Differential Matrix
+
+The angle that actually makes this more than "here's a trick": none of
+these techniques are interesting in isolation so much as they are
+interesting tabulated. Build a small set of malformed ELF test cases (the
+one in this article, plus the four sketched in 0x06) and run each one
+through readelf, objdump, gdb (static), gdb (live), and the kernel loader,
+recording PASS (correctly reflects what executes) / LIES (confidently
+shows something false) / CHOKES (errors out or hangs) for each cell. Even
+with just the single case built here, the matrix already looks like this:
+
+    +------------------------+--------+--------+------+
+    |                        | kernel |readelf | gdb  |
+    |                        |(exec)  |/objdump|static|
+    +------------------------+--------+--------+------+
+    | section/segment        |  PASS  |  LIES  | LIES |
+    | mismatch (0x03)        |        |        |      |
+    +------------------------+--------+--------+------+
+    | ... same binary,       |  PASS  |   n/a  | PASS |
+    | gdb AFTER `run`        |        |        |      |
+    +------------------------+--------+--------+------+
+
+That third row is the one worth dwelling on in the writeup for this
+series: it isn't even "tool X lies, tool Y doesn't" -- it's "the SAME
+tool lies or doesn't depending on a single bit of state (is the process
+running yet) that has nothing to do with the ELF file itself." Extending
+this table with the symtab, link_map, and DWARF cases from 0x06 -- each
+contributing its own row, and each worth checking against gdb specifically
+both pre- and post-`run` -- is the natural next file in this series.
+
+------------------------------------------------------------------------------
+--[ 0x08 - Defense: How to Not Get Fooled By Your Own Binary
+
+If you maintain tooling that disassembles ELF files without executing
+them -- a static unpacker, an automated malware triage pipeline, a build
+step that sanity-checks a binary before shipping it -- the fix implied by
+everything above is straightforward to state and only moderately annoying
+to implement: for every SHF_ALLOC section, verify that some PT_LOAD
+program header's (p_offset, p_vaddr, p_filesz) range actually contains
+the section's (sh_offset, sh_addr, sh_size) range, with the SAME
+offset-to-address delta (i.e. sh_addr - sh_offset == p_vaddr - p_offset,
+not just "the ranges happen to overlap numerically"). If that invariant
+doesn't hold, you cannot trust sh_offset to tell you what will execute at
+sh_addr -- fall back to resolving the address purely through program
+headers instead, which is the one table that's guaranteed to match
+reality, because it's the one table the kernel actually reads.
+
+gdb already has half of this check (the warning from 0x05.2) -- it just
+doesn't act on its own finding. An automated pipeline that has no human
+in the loop to read a warning line doesn't get to make that mistake.
+
+------------------------------------------------------------------------------
+--[ 0x09 - Closing Thoughts
+
+None of this required a kernel bug, a gdb bug, or even a particularly
+clever idea -- it required exactly one correct observation (the kernel
+and the debugger consult different tables) and one field write. That's
+the whole article, really: ELF has two completely separate, completely
+unreconciled address spaces describing the same bytes, built by tools
+that assume good faith all the way down, consumed by other tools that
+extend the same good faith a layer further, and nobody in that entire
+chain checks whether the two tables actually agree except, as it turns
+out, one BFD warning that nobody wired up to refuse the file.
+
+We built the easiest case in the roadmap first on purpose, to get a clean
+repeatable transcript before chasing the harder, messier ones in 0x06. If
+you build any of those -- symbol poisoning, a looping link_map, malformed
+DWARF that actually crashes gdb's parser -- that's a more interesting
+file than this one.
+
+------------------------------------------------------------------------------
+--[ 0x0a - Appendix A: real.c / decoy.c
+
+--- real.c ---------------------------------------------------------------
+#include <stdio.h>
+
+/* This is the function the kernel will actually execute. */
+void payload(void)
+{
+    puts("REAL PAYLOAD EXECUTED - this ran for real");
+}
+
+int main(void)
+{
+    payload();
+    return 0;
+}
+---------------------------------------------------------------------------
+
+--- decoy.c ---------------------------------------------------------------
+#include <stdio.h>
+
+/* This is the function gdb/objdump will SHOW when they trust the section
+ * header table instead of the program headers. It never actually runs --
+ * its instructions are deliberately different from real.c's payload() so
+ * the divergence shows up in the disassembly itself, not just in a string
+ * operand buried in .rodata. */
+void payload(void)
+{
+    int total = 0;
+    for (int i = 0; i < 1337; i++) {
+        total += i * 3;
+    }
+    printf("DECOY CODE - total=%d - if you see this print, something is "
+           "wrong\n", total);
+}
+
+int main(void)
+{
+    payload();
+    return 0;
+}
+---------------------------------------------------------------------------
+
+------------------------------------------------------------------------------
+--[ 0x0b - Appendix B: patch_elf.py (full source)
+
+#!/usr/bin/env python3
+"""
+Case 1: section/segment mismatch.
+
+The kernel's loader never looks at the ELF section header table -- it only
+maps PT_LOAD program headers. gdb's static disassembly (before you run the
+process) and objdump/readelf's section dumps, on the other hand, resolve a
+virtual address to file bytes via the SECTION headers (sh_addr -> sh_offset).
+
+So: leave the PT_LOAD program header for the executable segment completely
+alone (kernel keeps mapping and running the REAL bytes), but rewrite the
+.text SECTION header's sh_offset to point at a DECOY blob appended to the
+end of the file. Section-header-driven tools now read the wrong bytes for
+that same virtual address range; the kernel doesn't care and runs the real
+code anyway.
+
+Usage: patch_elf.py <real-binary> <decoy-binary> <output-path>
+"""
+import struct
+import sys
+
+ELF_MAGIC = b"\x7fELF"
+
+
+def parse_elf64_header(data: bytes):
+    if data[:4] != ELF_MAGIC or data[4] != 2:  # EI_CLASS == ELFCLASS64
+        raise ValueError("not a 64-bit ELF")
+    (
+        e_type, e_machine, e_version, e_entry, e_phoff, e_shoff, e_flags,
+        e_ehsize, e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx,
+    ) = struct.unpack_from("<HHIQQQIHHHHHH", data, 16)
+    return {
+        "e_type": e_type, "e_entry": e_entry,
+        "e_phoff": e_phoff, "e_shoff": e_shoff,
+        "e_phentsize": e_phentsize, "e_phnum": e_phnum,
+        "e_shentsize": e_shentsize, "e_shnum": e_shnum,
+        "e_shstrndx": e_shstrndx,
+    }
+
+
+def parse_shdrs(data: bytes, hdr):
+    shdrs = []
+    for i in range(hdr["e_shnum"]):
+        off = hdr["e_shoff"] + i * hdr["e_shentsize"]
+        (sh_name, sh_type, sh_flags, sh_addr, sh_offset, sh_size,
+         sh_link, sh_info, sh_addralign, sh_entsize) = struct.unpack_from(
+            "<IIQQQQIIQQ", data, off)
+        shdrs.append({
+            "index": i, "hdr_off": off,
+            "sh_name": sh_name, "sh_type": sh_type, "sh_addr": sh_addr,
+            "sh_offset": sh_offset, "sh_size": sh_size,
+        })
+    return shdrs
+
+
+def parse_phdrs(data: bytes, hdr):
+    phdrs = []
+    for i in range(hdr["e_phnum"]):
+        off = hdr["e_phoff"] + i * hdr["e_phentsize"]
+        (p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz,
+         p_align) = struct.unpack_from("<IIQQQQQQ", data, off)
+        phdrs.append({
+            "p_type": p_type, "p_flags": p_flags, "p_offset": p_offset,
+            "p_vaddr": p_vaddr, "p_filesz": p_filesz, "p_memsz": p_memsz,
+        })
+    return phdrs
+
+
+def shstrtab_name(data: bytes, hdr, shdrs, name_off: int) -> str:
+    strtab = shdrs[hdr["e_shstrndx"]]
+    start = strtab["sh_offset"] + name_off
+    end = data.index(b"\x00", start)
+    return data[start:end].decode()
+
+
+def find_section(data: bytes, hdr, shdrs, wanted: str):
+    for s in shdrs:
+        if shstrtab_name(data, hdr, shdrs, s["sh_name"]) == wanted:
+            return s
+    raise KeyError(wanted)
+
+
+def main():
+    real_path, decoy_path, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+
+    real = bytearray(open(real_path, "rb").read())
+    decoy = open(decoy_path, "rb").read()
+
+    rhdr = parse_elf64_header(real)
+    rshdrs = parse_shdrs(real, rhdr)
+    rphdrs = parse_phdrs(real, rhdr)
+
+    dhdr = parse_elf64_header(decoy)
+    dshdrs = parse_shdrs(decoy, dhdr)
+
+    real_text = find_section(real, rhdr, rshdrs, ".text")
+    decoy_text = find_section(decoy, dhdr, dshdrs, ".text")
+
+    # Ground truth: which PT_LOAD segment actually covers .text's vaddr?
+    covering_pt_load = None
+    addr = real_text["sh_addr"]
+    for p in rphdrs:
+        lo, hi = p["p_vaddr"], p["p_vaddr"] + p["p_memsz"]
+        if p["p_type"] == 1 and lo <= addr < hi:
+            covering_pt_load = p
+            break
+    if covering_pt_load is None:
+        raise RuntimeError("couldn't find PT_LOAD covering .text vaddr")
+
+    print(f"[.] real .text   : sh_addr=0x{real_text['sh_addr']:x} "
+          f"sh_offset=0x{real_text['sh_offset']:x} "
+          f"sh_size=0x{real_text['sh_size']:x}")
+    print(f"[.] covering PT_LOAD: "
+          f"p_vaddr=0x{covering_pt_load['p_vaddr']:x} "
+          f"p_offset=0x{covering_pt_load['p_offset']:x} "
+          f"p_filesz=0x{covering_pt_load['p_filesz']:x}")
+    print(f"[.] decoy .text  : sh_addr=0x{decoy_text['sh_addr']:x} "
+          f"sh_offset=0x{decoy_text['sh_offset']:x} "
+          f"sh_size=0x{decoy_text['sh_size']:x}")
+
+    # Grab the decoy's raw .text bytes, pad/truncate to match the real
+    # .text's sh_size exactly so section-driven readers don't choke or
+    # read past what they expect.
+    d_off = decoy_text["sh_offset"]
+    decoy_bytes = decoy[d_off:d_off + decoy_text["sh_size"]]
+    want_size = real_text["sh_size"]
+    if len(decoy_bytes) < want_size:
+        pad_len = want_size - len(decoy_bytes)
+        decoy_bytes = decoy_bytes + b"\x90" * pad_len  # pad w/ NOPs
+    else:
+        decoy_bytes = decoy_bytes[:want_size]
+
+    # Append the decoy blob at the end of the file. This region is outside
+    # every PT_LOAD segment, so the kernel will never map or execute it --
+    # it only exists for section-header-driven tools to stumble into.
+    new_offset = len(real)
+    # keep file offsets sane/aligned
+    pad = (-new_offset) % 16
+    real.extend(b"\x00" * pad)
+    new_offset = len(real)
+    real.extend(decoy_bytes)
+
+    # Patch ONLY the .text section header's sh_offset field (byte 24 within
+    # the 64-byte Elf64_Shdr). sh_addr, sh_size, and every program header
+    # are left untouched -- the kernel loader never reads this at all.
+    shoff_field_pos = real_text["hdr_off"] + 24
+    struct.pack_into("<Q", real, shoff_field_pos, new_offset)
+
+    with open(out_path, "wb") as f:
+        f.write(real)
+
+    import os
+    os.chmod(out_path, 0o755)
+
+    print(f"[+] appended {len(decoy_bytes)} decoy bytes at "
+          f"file offset 0x{new_offset:x}")
+    print(f"[+] .text section header sh_offset rewritten: "
+          f"0x{real_text['sh_offset']:x} -> 0x{new_offset:x}")
+    print(f"[+] PT_LOAD p_offset left untouched at "
+          f"0x{covering_pt_load['p_offset']:x}")
+    print(f"[+] wrote {out_path}")
+
+
+if __name__ == "__main__":
+    main()
+
+------------------------------------------------------------------------------
+--[ 0x0c - Appendix C: test.sh
+
+#!/bin/bash
+# Reproduce case 1: .text section header lies about its file offset while
+# the PT_LOAD segment that actually matters is untouched.
+set -e
+cd "$(dirname "$0")"
+
+gcc -O0 -fno-pie -no-pie -o real real.c
+gcc -O0 -fno-pie -no-pie -o decoy decoy.c
+python3 patch_elf.py real decoy real_patched
+
+echo
+echo "=== readelf: section vs segment, side by side ==="
+readelf -S real_patched | grep -A1 '\.text'
+readelf -l real_patched | grep LOAD
+
+echo
+echo "=== objdump -d (section-header driven -> shows decoy) ==="
+objdump -d --disassemble=payload real_patched 2>/dev/null \
+  | sed -n '/payload>:/,/^$/p'
+
+echo
+echo "=== gdb static disas, process NOT running (shows decoy) ==="
+gdb -q --batch -ex "disas payload" real_patched 2>&1 \
+  | grep -vE '^warning|debuginfod|auto-downloading|make this setting|^$'
+
+echo
+echo "=== gdb live disas, breakpoint hit (shows REAL code + output) ==="
+gdb -q --batch -ex "break payload" -ex "run" -ex "disas payload" \
+    -ex "continue" real_patched 2>&1 \
+  | grep -vE '^warning|debuginfod|auto-downloading|make this setting' \
+  | grep -vE 'Thread debugging|Using host'
+
+------------------------------------------------------------------------------
+--[ 0x0d - Greets & EOF
+
+greets to everyone still patching ELF headers by hand at 2am instead of
+trusting the linker, everyone who has ever read a BFD warning and actually
+stopped to ask what it meant instead of scrolling past it, and the gdb and
+binutils maintainers, who built tools thorough enough that breaking their
+assumptions this cleanly actually took some effort.
+
+reproduce everything in this file yourself:
+
+    $ gcc --version    # tested: gcc 13.3.0
+    $ gdb --version     # tested: GNU gdb 15.0.50.20240403
+    $ readelf --version # tested: GNU Binutils 2.42
+    $ ./test.sh
+
+                     the kernel reads program headers.
+                        gdb reads section headers.
+                      nothing makes them agree with you.
+
+                                                              -- Float64
+
+==============================================================================
+                             EOF -- Float64
+==============================================================================
