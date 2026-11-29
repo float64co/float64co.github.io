@@ -8,10 +8,20 @@
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #05060a; }
     canvas { display: block; touch-action: none; }
-    .hud { position: fixed; left: 12px; font: 12px/1.6 system-ui, sans-serif; color: #aab4c8; pointer-events: none; user-select: none; }
+    .hud { position: fixed; left: 12px; font: 8px/1.6 system-ui, sans-serif; color: #aab4c8; pointer-events: none; user-select: none; }
     #help { bottom: 10px; }
     .hud { z-index: 1; max-width: calc(100% - 24px); }
     #status { top: 10px; white-space: pre-line; }
+    #menu { position: fixed; top: 10px; right: 12px; z-index: 2; display: flex; flex-direction: column; align-items: flex-end;
+            gap: 6px; font: 8px/1.7 system-ui, sans-serif; color: #cdd5e4; user-select: none; }
+    #menu button { font: inherit; color: inherit; background: #171b26cc; border: 1px solid #39425a; border-radius: 4px; padding: 2px 10px; cursor: pointer; }
+    #menu button:disabled { opacity: 0.4; cursor: default; }
+    #menu div { background: #10131cee; border: 1px solid #39425a; border-radius: 6px; padding: 6px 12px 10px; max-height: calc(100vh - 80px); overflow-y: auto; }
+    #menu p { margin: 0 0 4px; color: #8d97ad; }
+    #menu fieldset { border: 0; border-top: 1px solid #2a3144; margin: 4px 0 0; padding: 4px 0 0; }
+    #menu legend { padding: 0 4px 0 0; color: #8d97ad; }
+    #menu label { display: block; cursor: pointer; white-space: nowrap; }
+    #menu input { width: 9px; height: 9px; margin: 0 3px 0 0; vertical-align: -1px; }
   </style>
   <!-- Relative paths only, so the folder works from any subdirectory. -->
   <script type="importmap">
@@ -27,10 +37,11 @@
 </head>
 <body>
   <div id="status" class="hud">Loading…</div>
+  <div id="menu"></div>
   <div id="help" class="hud">
     Drag an object to move it, release to throw · wheel while dragging pushes and pulls it<br>
     Drag empty space to orbit the camera · wheel to zoom<br>
-    + / − add or remove objects · T path tracer · Space pause · O orbit assist · R reset · 1–4 toggle lighting effects
+    + / − add or remove objects · T path tracer · Space pause · O orbit assist · R reset · 1–4 toggle lighting effects · M effects menu
   </div>
   <script type="module" src="./src/main.js"></script>
 </body>

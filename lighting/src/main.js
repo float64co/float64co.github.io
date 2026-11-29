@@ -5,6 +5,8 @@ import { createPipeline } from './pipeline.js';
 import { createInteraction } from './interaction.js';
 import { createPathTracer } from './tracer/tracer.js';
 import { createDetector, MANY } from './detect.js';
+import { createMenu } from './menu.js';
+import { defaultSettings } from './effects/list.js';
 
 const status = document.getElementById('status');
 const fail = (message) => { status.textContent = `Error: ${message}`; };
@@ -23,13 +25,24 @@ async function main() {
 
   // Start with the larger scene, which is the one the startup check times.
   const specs = createBodies(MANY);
-  const { scene, meshes, add, remove } = createScene(renderer, specs);
+  const world = createScene(renderer, specs);
+  const { scene, meshes, add, remove } = world;
 
   const isWebGPU = renderer.backend.isWebGPUBackend;
   const flags = { gi: isWebGPU, ssr: isWebGPU, taa: isWebGPU, bloom: true };
   const toggles = { Digit1: 'gi', Digit2: 'ssr', Digit3: 'taa', Digit4: 'bloom' };
   const labels = { gi: 'GI+AO', ssr: 'reflections', taa: 'TAA', bloom: 'bloom' };
-  let pipeline = createPipeline(renderer, scene, camera, flags);
+  const settings = defaultSettings();
+  let controls = null;
+  const buildPipeline = () => createPipeline(renderer, scene, camera, flags, settings, {
+    light: world.coreLight,
+    focusTarget: () => controls?.heldMesh() ?? meshes[0],
+  });
+  let pipeline = buildPipeline();
+  const rebuildPipeline = () => {
+    pipeline.dispose();
+    pipeline = buildPipeline();
+  };
 
   const worker = new Worker(new URL('./physics.worker.js', import.meta.url), { type: 'module' });
   const send = (msg) => worker.postMessage(msg);
@@ -44,7 +57,7 @@ async function main() {
   };
   worker.onerror = (e) => fail(e.message || 'physics worker failed to load');
 
-  const controls = createInteraction(renderer.domElement, camera, meshes, send);
+  controls = createInteraction(renderer.domElement, camera, meshes, send);
 
   // The path tracer is created on first use, so its failures can't break raster mode.
   let tracer = null, loading = false, tracing = false, busy = false, traced = 0, tracerError = '';
@@ -98,11 +111,19 @@ async function main() {
     tracer?.refresh();
   }
 
+  const menu = createMenu(settings, isWebGPU, (key, on) => {
+    settings[key] = on;
+    world.apply(settings);
+    rebuildPipeline();
+    tracer?.refresh();
+  });
+
   addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || startCount === null) return;
     if (e.code === 'Space') { e.preventDefault(); send({ type: 'pause', value: (paused = !paused) }); }
     if (e.code === 'KeyO') send({ type: 'assist', value: (assist = !assist) });
     if (e.code === 'KeyR') reset();
+    if (e.code === 'KeyM') menu.flip();
     if (e.code === 'Equal' || e.code === 'NumpadAdd') addBody();
     if (e.code === 'Minus' || e.code === 'NumpadSubtract') removeBody();
     if (e.code === 'KeyT') toggleTracer();
@@ -111,8 +132,7 @@ async function main() {
     const effect = toggles[e.code];
     if (effect && (isWebGPU || effect === 'bloom')) {
       flags[effect] = !flags[effect];
-      pipeline.dispose();
-      pipeline = createPipeline(renderer, scene, camera, flags);
+      rebuildPipeline();
     }
   });
 
@@ -137,6 +157,7 @@ async function main() {
       startCount = detect(() => pipeline.render());
       if (startCount === null) return;
       reset();
+      menu.enable();
       renderer.domElement.style.visibility = 'visible';
       since = now;
       frames = 0;
@@ -158,6 +179,7 @@ async function main() {
     }
     controls.update();
     if (!tracing) {
+      world.update();
       pipeline.render();
       frames++;
     } else if (!busy) {

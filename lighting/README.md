@@ -15,6 +15,7 @@ included) and open `index.html` over HTTP. Opening the file directly from disk w
 - `src/interaction.js`: picking, dragging, camera
 - `src/pipeline.js`: screen-space GI and AO, reflections, temporal AA, bloom
 - `src/tracer/`: WebGPU compute path tracer with temporal and spatial denoising (press T)
+- `src/effects/`, `src/menu.js`: optional raster effects, off by default (press M)
 - `src/detect.js`: startup timing that picks 36 or 64 objects
 - `src/main.js`: renderer and frame loop
 - `lib/`: three.js 0.187.0 and Rapier 0.21.0 (compat build), with their licences

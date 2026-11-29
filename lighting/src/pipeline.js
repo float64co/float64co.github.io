@@ -1,28 +1,35 @@
 import * as THREE from 'three/webgpu';
 import {
   pass, mrt, output, velocity, diffuseColor, metalness, roughness, normalView,
-  packNormalToRGB, unpackRGBToNormal, sample, convertToTexture, vec3, vec4, float,
+  packNormalToRGB, unpackRGBToNormal, sample, convertToTexture, uniform, vec3, vec4, float,
 } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import {
+  lightShafts, contactShadows, applyMotionBlur, depthOfField, lensFlare, autoExposure,
+} from './effects/post.js';
 
 // Builds a fresh post-processing graph for the given effect toggles. Rebuilding
 // from scratch means no effect state (jitter, history) leaks between settings.
-export function createPipeline(renderer, scene, camera, flags) {
+// `flags` are the number-key effects, `settings` the menu ones.
+export function createPipeline(renderer, scene, camera, flags, settings, { light, focusTarget }) {
   const pipeline = new THREE.RenderPipeline(renderer);
   const scenePass = pass(scene, camera, { samples: 0 });
   const owned = [scenePass];
   const own = (node) => (owned.push(node), node);
   let color;
+  let exposure = null;
 
   if (renderer.backend.isWebGPUBackend) {
     // Four attachments is the most that fits WebGPU's default limit, so
     // metalness and roughness travel in the alpha channels.
+    // Objects with no diffuse surface set userData.bounce to 0.
+    const bounce = uniform(1).onObjectUpdate(({ object }) => object.userData.bounce ?? 1);
     scenePass.setMRT(mrt({
       output,
-      albedo: vec4(diffuseColor.rgb, metalness),
+      albedo: vec4(diffuseColor.rgb, metalness).mul(bounce),
       normal: vec4(packNormalToRGB(normalView), roughness),
       velocity,
     }));
@@ -65,18 +72,35 @@ export function createPipeline(renderer, scene, camera, flags) {
       rgb = rgb.add(reflections.rgb.mul(albedo.rgb));
     }
 
+    if (settings.contact) {
+      // Leave emitters and glass alone.
+      const solid = albedo.r.add(albedo.g).add(albedo.b).greaterThan(0.01);
+      rgb = rgb.mul(solid.select(contactShadows(depth, camera, light), float(1)));
+    }
+    if (settings.shafts) rgb = rgb.add(lightShafts(own, depth, camera, light));
+
     color = convertToTexture(vec4(rgb, 1));
     if (flags.taa) color = own(traa(color, depth, motion, camera));
+    if (settings.motionBlur) color = convertToTexture(applyMotionBlur(color, motion));
+    if (settings.dof) color = convertToTexture(depthOfField(own, color, scenePass.getViewZNode(), camera, focusTarget));
+    if (settings.exposure) exposure = own(autoExposure(renderer, scenePass.getTexture('output')));
   } else {
     color = scenePass.getTextureNode('output');
   }
 
   let result = vec4(vec3(color.rgb), 1);
   if (flags.bloom) result = result.add(own(bloom(color, 0.6, 0.5, 0.9)));
+  if (settings.flare && renderer.backend.isWebGPUBackend) {
+    result = result.add(vec4(lensFlare(own, color), 0));
+  }
+  if (exposure) result = vec4(result.rgb.mul(exposure.scale), 1);
   pipeline.outputNode = result;
 
   return {
-    render: () => pipeline.render(),
+    render() {
+      pipeline.render();
+      exposure?.measure();
+    },
     dispose() {
       owned.forEach((node) => node.dispose());
       pipeline.dispose();

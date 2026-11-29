@@ -8,6 +8,7 @@ export function createInteraction(canvas, camera, meshes, send) {
   const normal = new THREE.Vector3();
   const point = new THREE.Vector3();
   let dragging = null; // pointerId of the active drag
+  let held = null;     // the mesh being dragged
 
   function aim(e) {
     const rect = canvas.getBoundingClientRect();
@@ -29,6 +30,7 @@ export function createInteraction(canvas, camera, meshes, send) {
     const hit = pick();
     if (!hit) return;
     dragging = e.pointerId;
+    held = hit.object;
     controls.enabled = false;
     canvas.setPointerCapture(e.pointerId);
     plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(normal), hit.point);
@@ -49,6 +51,7 @@ export function createInteraction(canvas, camera, meshes, send) {
   function release(e) {
     if (e.pointerId !== dragging) return;
     dragging = null;
+    held = null;
     controls.enabled = true;
     send({ type: 'release' });
     canvas.style.cursor = 'default';
@@ -71,5 +74,6 @@ export function createInteraction(canvas, camera, meshes, send) {
   controls.enablePan = false;
   controls.minDistance = 4;
   controls.maxDistance = 45;
+  controls.heldMesh = () => held;
   return controls;
 }
