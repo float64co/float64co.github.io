@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lighting: a lighting and physics toy</title>
+  <link rel="icon" href="data:,">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #05060a; }
+    canvas { display: block; touch-action: none; }
+    .hud { position: fixed; left: 12px; font: 12px/1.6 system-ui, sans-serif; color: #aab4c8; pointer-events: none; user-select: none; }
+    #help { bottom: 10px; }
+    .hud { z-index: 1; max-width: calc(100% - 24px); }
+    #status { top: 10px; white-space: pre-line; }
+  </style>
+  <!-- Relative paths only, so the folder works from any subdirectory. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./lib/three/three.webgpu.js",
+      "three/webgpu": "./lib/three/three.webgpu.js",
+      "three/tsl": "./lib/three/three.tsl.js",
+      "three/addons/": "./lib/three/addons/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="status" class="hud">Loading…</div>
+  <div id="help" class="hud">
+    Drag an object to move it, release to throw · wheel while dragging pushes and pulls it<br>
+    Drag empty space to orbit the camera · wheel to zoom<br>
+    + / − add or remove objects · T path tracer · Space pause · O orbit assist · R reset · 1–4 toggle lighting effects
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
