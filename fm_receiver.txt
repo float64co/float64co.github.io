@@ -1,0 +1,365 @@
+================================================================================
+ ______ _      ____       _______    __   _  _
+|  ____| |    / __ \   /\|__   __|  / /  | || |
+| |__  | |   | |  | | /  \  | |    / /_  | || |_
+|  __| | |   | |  | |/ /\ \ | |   | '_ \ |__   _|
+| |    | |___| |__| / ____ \| |   | (_) |   | |
+|_|    |______\____/_/    \_\_|    \___/    |_|
+
+            >>>  R O L L   Y O U R   O W N   R A D I O  <<<
+                    a one-transistor FM receiver
+                          text by Float64
+================================================================================
+
+--[ CONTENTS ]------------------------------------------------------------------
+
+    0x00 .... Read this first
+    0x01 .... How the beast works
+    0x02 .... The schematics
+    0x03 .... Parts and pinouts
+    0x04 .... Wind your coil
+    0x05 .... Build it
+    0x06 .... Bring it to life
+    0x07 .... When it sulks
+    0x08 .... The shopping list
+    0x09 .... Bonus: the battery-free crystal set
+    0x0A .... Sources and sign-off
+
+
+--[ 0x00  READ THIS FIRST ]-----------------------------------------------------
+
+  * THIS DESIGN IS UNTESTED. The circuit and values are a standard approach
+    written from memory. Nobody has built or simulated this version. Expect
+    to tweak it.
+
+  * IT TRANSMITS. A super-regenerative receiver leaks RF while it listens,
+    and the aircraft band starts just above FM (108 MHz). Keep the aerial
+    short. If it disturbs any other radio, pull the battery. Do not use it
+    near airfields or aboard aircraft or boats.
+
+  * IT IS FIDDLY. Your hand will shift the tuning. Strong stations may
+    overlap. That is part of the deal at this parts count.
+
+  The stats:   28 components + knobs, board, battery and aerial
+               about GBP 40-55 ex VAT (see 0x08)
+
+
+--[ 0x01  HOW THE BEAST WORKS ]-------------------------------------------------
+
+   aerial
+     |      +--------------+    +----------+    +---------+
+     +----->| Q1: super-   |--->| low-pass |--->| IC1:    |---> speaker
+            | regen detect |    | R4 / C5  |    | LM386   |
+            +--------------+    +----------+    +---------+
+                   ^                                 ^
+                   | tunes                           | VR1 = volume
+            +--------------+    +----------+
+            | D1 varicap   |<---| VR2 knob |<--- IC2: steady 5 V
+            +--------------+    +----------+
+
+  Q1 is an oscillator on the edge. It builds up, gets quenched, and builds up
+  again, far faster than you can hear. A nearby signal changes how fast it
+  builds, and that gives you enormous gain from a single transistor.
+
+  L1, CT and D1 set the frequency. D1 is a varicap: a diode whose capacitance
+  changes with voltage. VR2 sets that voltage, so you tune with a knob.
+
+
+--[ 0x02  THE SCHEMATICS ]------------------------------------------------------
+
+  Same names join up: +9V to +9V, GND to GND, and (X) to (X). (X) is the
+  collector of Q1. Wires only connect where you see a "+".
+
+  SHEET 1: DETECTOR
+  -----------------
+
+      +9V ----+-------------+---------------------+
+              |             |                     |
+              |         +---+---+                === C11 1n
+             [R1]       |       |                 |
+             22k      [L1]   [CT] trim           GND
+              |         |       |
+              |         +---+---+
+              |             |
+              |             +-------------+----------- (X) ---- aerial
+              |             |             |
+              |             C             |
+              +----------B  Q1 2N3904    === C3 10p
+              |             E             |
+          +---+---+         |             |
+          |       |         +-------------+
+         [R2]    === C1     |
+         10k      |  1n    [L2] 2.2uH
+          |       |         |
+         GND     GND        |
+                            |   A     [R4] 4k7      B    C4 100n
+                            +---+-----[    ]--------+------||------> to VR1
+                            |   |                   |
+                          [R3] === C2              === C5
+                           1k   |  2n2              |  10n
+                            |   |                   |
+                           GND GND                 GND
+
+
+  SHEET 2: AUDIO
+  --------------
+
+                              C6 10u (+ side to pin 1)
+                           +-----|(-----+
+                           |            |
+                         +-+------------+-+
+                         | 1            8 |        +9V ---+
+                         |      IC1     6 +---------------+
+  from C4 ---+           |     LM386      |               |
+             |      +----+ 3              |              === C8 100u
+           [VR1]<---+    |              5 +---+           |  (+ on top)
+            10k       +--+ 2              |   |          GND
+             |        |  |      4         |   |    C7 220u
+             |        |  +------+---------+   +-------|(------[LS1]---GND
+            GND       |         |                 (+ side      8 ohm
+                      +---------+                  to pin 5)
+                                |
+                               GND
+
+  (Pin 7 is left unconnected.)
+
+
+  SHEET 3: THE KNOB
+  -----------------
+
+                      +-----------+
+      +9V ----+-------| IN    OUT |------+-------+
+              |       |   IC2     |      |       |
+             === C12  |  78L05    |     === C13  |
+              |  330n |    GND    |      |  100n |
+             GND      +-----+-----+     GND    [VR2] 100k lin
+                            |                    |<------+  wiper
+                           GND                   |       |
+                                                GND      |
+                                                         |
+                  +--------------------------------------+
+                  |
+                  +-------[R6 100k]-------+------||------ (X)
+                  |                       |    C9 33p
+                 === C10 100n            _|_
+                  |                      /_\  D1 BB202
+                 GND                      |   (cathode = the bar, on top)
+                                         GND
+
+
+--[ 0x03  PARTS AND PINOUTS ]---------------------------------------------------
+
+   REF   VALUE            JOB
+   ----  ---------------  ---------------------------------------------------
+   Q1    2N3904           detector / oscillator
+   L1    5 turns, 1 mm    tank coil (hand wound)
+   L2    2.2 uH           RF choke
+   CT    4.5-20 pF        sets the band, adjust once
+   D1    BB202            varicap, does the tuning
+   IC1   LM386N-4         audio amp
+   IC2   78L05            5 V regulator for the knob
+   R1    22k              base bias
+   R2    10k              base bias
+   R3    1k               emitter resistor
+   R4    4k7              audio filter
+   R6    100k             isolates D1 from the knob circuit
+   C1    1n               base to ground
+   C2    2n2              quench
+   C3    10p              feedback
+   C4    100n             audio coupling
+   C5    10n              audio filter
+   C6    10u electro      sets amp gain high
+   C7    220u electro     speaker coupling
+   C8    100u electro     supply decoupling
+   C9    33p              couples D1 to the tank
+   C10   100n             smooths tuning voltage
+   C11   1n               RF ground at top of L1
+   C12   330n             regulator input
+   C13   100n             regulator output
+   VR1   10k log          VOLUME knob
+   VR2   100k linear      TUNING knob
+   LS1   8 ohm            speaker
+
+   (There is no R5. It was designed out when the regulator went in.)
+
+   PINOUTS
+
+      2N3904 (flat face to you,         LM386 (top view)
+              legs down)
+                                          gain  1 |o    | 8  gain
+           _______                        -in   2 |     | 7  bypass
+          |       |                       +in   3 |     | 6  +V
+          | 2N3904|                       GND   4 |_____| 5  out
+          |_______|
+           |  |  |
+           E  B  C
+
+   78L05: CHECK THE DATASHEET for the exact part you hold. Get it backwards
+   and you can cook it, or push too much voltage into D1.
+
+
+--[ 0x04  WIND YOUR COIL ]------------------------------------------------------
+
+   1 mm enamelled copper wire, 5 turns, 8 mm inside diameter, 10 mm long.
+   Wind it on an 8 mm drill bit, slide the bit out, scrape the enamel off
+   both ends and tin them.
+
+                  |<--- 10 mm --->|
+                    _   _   _   _   _       ---
+                   / \ / \ / \ / \ / \       |  8 mm (inside)
+                  |   |   |   |   |   |      |
+                   \_/ \_/ \_/ \_/ \_/      ---
+                  /                   \
+              to +9V               to (X)
+
+   Squeeze the turns together .... tunes LOWER
+   Stretch them apart ............ tunes HIGHER
+
+
+--[ 0x05  BUILD IT ]------------------------------------------------------------
+
+   * Use plain copper-clad board or stripboard. A plug-in breadboard is
+     likely to fail at 100 MHz.
+   * On copper-clad, the copper sheet is your GND. Solder grounded legs
+     straight to it.
+   * Keep every lead around Q1, L1, CT, C3, C9 and D1 as SHORT as you can.
+   * D1 is a surface-mount speck about 1 mm long. Use fine tweezers and a
+     magnifier.
+   * Mount the pots on a panel or bracket so your hand stays away from L1.
+
+   A suggested floor plan:
+
+      +--------------------------------------------------------------+
+      |  aerial                                                      |
+      |    o                                                         |
+      |    |   [L1][CT]          [R4]           [IC1]       (LS1)    |
+      |    +---[Q1][C3]---[L2]---[C5]---[C4]--- [C6][C7]---          |
+      |        [D1][C9]                         [C8]                 |
+      |          |                                                   |
+      |        [R6][C10]      [IC2][C12][C13]                [9V]    |
+      |          |              |                                    |
+      |        (VR2 TUNE)-------+              (VR1 VOLUME)          |
+      +--------------------------------------------------------------+
+         <----- RF: keep tight ----->  <---- audio: relaxed ---->
+
+   Aerial: 30-75 cm of wire on (X). If that stops the circuit working, couple
+   it through a few pF instead (one extra capacitor).
+
+
+--[ 0x06  BRING IT TO LIFE ]----------------------------------------------------
+
+   [ ] Before fitting D1, power up and put a multimeter on the top of VR2.
+       It should read about 5 V. If it does not, STOP and check IC2.
+   [ ] Fit D1. Connect the battery.
+   [ ] Listen for a loud hiss. Hiss means the detector is alive.
+   [ ] Set VR2 (tuning) to the middle.
+   [ ] Turn CT with a PLASTIC tool until you hear a station near 98 MHz.
+   [ ] CT cannot get there? Squeeze or stretch L1 a little.
+   [ ] Now leave CT and L1 alone. Tune with the knob. Enjoy.
+
+
+--[ 0x07  WHEN IT SULKS ]-------------------------------------------------------
+
+   SYMPTOM                  TRY
+   -----------------------  -------------------------------------------------
+   No hiss, silence         Check Q1 pinout, battery, IC1 wiring. Shorten
+                            leads. Try more or less aerial.
+   Hiss but no stations     Move CT, adjust L1, move the aerial.
+   Knob misses band ends    Try a larger C9 for more range, then reset CT.
+   Tuning jumps near hand   Mount the pots further from L1.
+   Tuning drifts            IC2 needs about 7 V in. Change the battery.
+                            Q1 and IC1 run unregulated, so some drift can
+                            remain even with a good battery.
+   Still hopeless           The 2N3904 is not ideal at 100 MHz. Try a proper
+                            RF transistor such as a BF199 (pinout differs!).
+
+
+--[ 0x08  THE SHOPPING LIST ]---------------------------------------------------
+
+   RS Components UK. Numbers and prices come from search snippets which may
+   be out of date; RS blocked an attempt to read its product pages. "?" means
+   no price was found. Check every line before you order.
+
+   REF          PART                          RS STOCK   QTY  GBP EX VAT
+   -----------  ----------------------------  ---------  ---  -----------
+   Q1           2N3904BU                      843-1575   1    5.40-6.50/50
+   L1           1 mm enamel wire, 11 m        779-0713   1    8.79
+   L2           2.2 uH axial choke            228-129    1    1.00
+   CT           trimmer 4.5-20 pF             175-3545   1    ?
+   D1           BB202 varicap                 626-2074   1    ?
+   IC1          LM386N-4                      534-2911   1    0.97
+   IC2          L78L05ACZ                     189-1295   1    0.21
+   R1           22k                           707-7779   1    1.22/10
+   R2           10k                           707-7745   1    ?
+   R3           1k                            707-7666   1    ?
+   R4           4k7                           707-7726   1    1.45/10
+   R6           100k                          707-7824   1    ?
+   C1,C11       1n ceramic                    173-4837   2    ?
+   C2           2n2 ceramic                   146-3476   1    ?
+   C3           10p ceramic                   538-1146   1    ?
+   C4,C10,C13   100n ceramic                  538-1427   3    1.16/5
+   C5           10n ceramic                   173-4777   1    ?
+   C9           33p ceramic                   144-1958   1    ?
+   C12          330n ceramic                  194-0631   1    ?
+   C6           10u 25V electrolytic          170-1189   1    ?
+   C7           220u 25V electrolytic         181-5072   1    ?
+   C8           100u 25V electrolytic         711-1090   1    ?
+   VR1          10k log pot                   249-9092   1    ?
+   VR2          100k linear pot               288-8837   1    ?
+   LS1          8 ohm speaker, bare leads     102-775    1    3.21
+   --           knob, 6 mm shaft              463-8508   2    ?
+   --           PP3 battery contact           489-021    1    ?
+   --           plain copper-clad board       890-3610   1    3.34
+   --           9 V PP3 battery               (any)      1    ?
+
+   DAMAGE REPORT
+     Listed prices ............ about GBP 26.75 ex VAT
+     Estimated total .......... GBP 40-55 ex VAT  (GBP 48-66 inc 20% VAT)
+     Not included ............. battery, delivery
+
+   The total above the listed prices is a guess. Also check: pack sizes, that
+   the knobs fit both pot shafts, that the battery contact has leads, and
+   that nothing is discontinued. A hobby supplier would probably be cheaper
+   for the odds and ends (not priced).
+
+
+--[ 0x09  BONUS: THE BATTERY-FREE CRYSTAL SET ]---------------------------------
+
+   AM only. Five parts, no power. But the UK's AM dial is going dark: BBC
+   long wave has closed, most commercial medium wave has gone, and the BBC
+   aims to close its AM network by the end of 2027. Check that something
+   (e.g. 5 Live on 693 or 909 kHz) still reaches you before you bother.
+
+      aerial --+--------+--------|>|-------+---------+
+               |        |       1N5711     |         |
+             [coil]    === 150p          [220k]   [piezo disc]
+               |        |                  |         |
+      earth ---+--------+------------------+---------+
+
+   Coil: about 60 turns of 0.5 mm enamelled wire on a 50 mm tube, with a tap
+   every 10 turns. Move the aerial and diode between taps to tune. Aerial:
+   10 m or more, up high. Earth: a metal stake. Sound: VERY faint.
+
+   The other way out, if you want FM that just works: a Si4703 tuner module
+   (e.g. RS 820-9860, GBP 21.75 ex VAT) driven by a microcontroller. Less
+   romance, more radio.
+
+
+--[ 0x0A  SOURCES AND SIGN-OFF ]------------------------------------------------
+
+   BB202       https://uk.rs-online.com/web/p/varactor-diodes/6262074
+   LM386       https://uk.rs-online.com/web/p/audio-amplifier-ics/5342911
+   Si4703      https://uk.rs-online.com/web/p/products/820-9860
+   1N5711      https://uk.rs-online.com/web/p/schottky-diodes-rectifiers/6870763
+   AM closures https://radiotoday.co.uk/2026/07/
+                 bbc-radio-5-live-to-close-more-am-transmitters/
+   Long wave   https://newatlas.com/technology/
+                 bbc-shuts-down-radio-service-tv-next/
+
+
+                      Solder safe. Ventilate. Stay curious.
+                         Copy this file. Pass it on.
+
+                                  -- Float64
+
+=================================[ EOF ]========================================
