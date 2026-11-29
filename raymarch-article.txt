@@ -230,7 +230,7 @@ along the ray without passing through anything. Then ask again.
 
 In open space the steps are huge. Near a surface they shrink. A ray that grazes
 an edge takes many small steps, which is why there is a cap of 128. John C. Hart
-described the method as "sphere tracing" in the 1990s.
+described the method as "sphere tracing" in the 1990s.[1]
 
 
 --[ 3. LIGHT FROM NOTHING ]-----------------------------------------------------
@@ -284,8 +284,8 @@ to form a neck between the shapes. Doing this with triangle meshes means cutting
 and stitching geometry. Here it is two lines of arithmetic.
 
 Inigo Quilez devised this quadratic smooth minimum around 2011-2012 and has
-written it up, along with the soft shadow method above and distance functions
-for many more shapes. Their current version scales k by 4 first.
+written it up,[2] along with the soft shadow method above[3] and distance
+functions for many more shapes.[4] Their current version scales k by 4 first.
 
 
 --[ 6. RUN IT, THEN BREAK IT ]--------------------------------------------------
@@ -306,5 +306,17 @@ Your terminal needs to be at least 79 columns by 37 rows. Now try this:
 
 None of these shapes is stored anywhere. Each frame, 2,844 rays go out asking
 how far, and the answers are all the geometry there is.
+
+
+--
+[1] John C. Hart, "Sphere tracing: a geometric method for the antialiased ray
+    tracing of implicit surfaces", The Visual Computer 12(10), 1996.
+    https://doi.org/10.1007/s003710050084
+[2] Inigo Quilez, on the smooth minimum:
+    https://iquilezles.org/articles/smin
+[3] Inigo Quilez, on soft shadows in raymarched SDFs:
+    https://iquilezles.org/articles/rmshadows
+[4] Inigo Quilez, on distance functions:
+    https://iquilezles.org/articles/distfunctions
 
 ================================================================================
