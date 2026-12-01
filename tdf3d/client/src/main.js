@@ -7,6 +7,7 @@ import { createConsole } from './console.js';
 import { createCommands } from './commands.js';
 import { createVariables } from './variables.js';
 import { createFps } from './fps.js';
+import { createRubble } from './rubble.js';
 import { createPerf } from './perf.js';
 import { createPerfChart } from './perf-chart.js';
 import { createTraffic } from './traffic.js';
@@ -77,6 +78,8 @@ const traffic = createTraffic(scene, physics, SEED, map);
 const lighting = createLighting(renderer, sky, traffic);
 traffic.squad.enabled = true; // var_squad=0 sends them home
 traffic.gang.enabled = true;  // var_gang=0 clears them off
+const rubble = createRubble(scene, physics, world.buildings, world.chunkMaterial);
+traffic.attach(rubble);
 const garage = createGarage(scene, physics, map.start, 'car',
   (spot) => traffic.clearNear(spot), map.roadSpot);
 
@@ -123,7 +126,7 @@ const menu = document.getElementById('menu');
 document.getElementById('credit').textContent = map.credit ?? '';
 const paused = () => document.pointerLockElement !== canvas && !(borrowed && devConsole.isOpen());
 const devConsole = createConsole(
-  createCommands({ garage, half: map.half }), createVariables({ garage, view, fps, traffic, clock, perf, resolution, radio, lighting }), (open) => {
+  createCommands({ garage, half: map.half }), createVariables({ garage, view, fps, traffic, clock, perf, resolution, radio, lighting, rubble }), (open) => {
   keys.clear();
   if (open) {
     borrowed = Boolean(document.pointerLockElement);
@@ -242,6 +245,7 @@ renderer.setAnimationLoop((now) => {
     }, STEP));
     perf.time('walls', () => world.update([garage.current, ...garage.parked.values(),
       ...traffic.wrecks.map((w) => w.car), ...traffic.police.cars(), ...traffic.gang.cars()].map((v) => v.body.translation())));
+    perf.time('destruction', () => rubble.update(garage.current.body.translation()));
     perf.time('traffic+police', () => traffic.update(garage, STEP));
     ending.step(STEP, { damage: traffic.takeDamage(), busted: traffic.takeBusted() });
     if (ending.active) trigger = false;
@@ -249,6 +253,7 @@ renderer.setAnimationLoop((now) => {
     if (!traffic.wanted.level && !traffic.gang.roused && !ending.active) player.hp = Math.min(PLAYER_HP, player.hp + 5 * STEP);
     combat.step(garage, STEP);
     perf.time('physics', () => physics.step());
+    perf.time('destruction', () => rubble.step(STEP));
     pending -= STEP;
   }
   const vehicle = garage.current;
@@ -278,6 +283,7 @@ renderer.setAnimationLoop((now) => {
   lighting.update(night);
   world.setNight(night);
   headlights.update(vehicle, night);
+  rubble.draw();
   perf.time('prepare drawing', () => traffic.draw(position, night));
   perf.render(() => renderer.render(scene, camera));
   const altitude = height > 3 ? `   alt ${Math.round(height)} m` : '';

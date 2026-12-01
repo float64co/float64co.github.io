@@ -159,6 +159,15 @@ export function createSquad(scene, physics, seed = 1, wallsBetween = () => []) {
     return member.hp;
   }
 
+  // Knocked flat by something. Suits stop the harm, not the blow.
+  function struck(actor, amount, vx, vz) {
+    const member = members.find((m) => m.actor === actor);
+    if (!member || member.hp <= 0) return;
+    if (!suits) member.hp = Math.max(0, member.hp - amount);
+    actor.hp = member.hp;
+    actor.knock(vx, vz);
+  }
+
   // Hit while leaning out: killed, they tumble out of the window.
   function shotAt(member, amount, player) {
     if (suits || member.hp <= 0) return member.hp;
@@ -223,6 +232,7 @@ export function createSquad(scene, physics, seed = 1, wallsBetween = () => []) {
     },
     targets: () => exposed,
     // Those on their feet, for others to walk and drive round.
+    struck,
     afoot: () => members.filter((m) => m.actor && !m.aboard && !m.actor.down).map((m) => m.actor),
     // player: { vehicle, footprint (or null on foot), x, y, z, yaw, vx, vz }.
     // attackers: as from police.attackers(). boxes: vehicle footprints.

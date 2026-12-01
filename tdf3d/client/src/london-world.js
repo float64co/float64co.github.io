@@ -38,6 +38,7 @@ function createPieces(attributes) {
       const meshes = [];
       for (const piece of pieces.values()) {
         const geometry = new THREE.BufferGeometry();
+        piece.geometry = geometry; // so that part of it can be taken out again
         for (const [name, size] of Object.entries(attributes))
           geometry.setAttribute(name, new THREE.Float32BufferAttribute(piece[name], size));
         if (!attributes.normal) geometry.computeVertexNormals();
@@ -137,9 +138,28 @@ function createStreamer(physics, buildings) {
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(b);
   }
-  const loaded = new Map();
+  const loaded = new Map(); // cell -> Map(building -> collider)
+  const hidden = new Set(); // buildings that something else stands in for
+  const solid = (b) => {
+    const { walls, roof } = prism(b);
+    const points = new Float32Array([...walls, ...roof].flatMap((v) => v.position));
+    const index = Uint32Array.from({ length: points.length / 3 }, (_, n) => n);
+    return physics.createCollider(RAPIER.ColliderDesc.trimesh(points, index));
+  };
+  const keyOf = (b) => `${cell(b.x)},${cell(b.z)}`;
+  // Take a building's collider away, or give it back.
+  function suppress(b, on) {
+    const collider = loaded.get(keyOf(b))?.get(b);
+    if (on) {
+      hidden.add(b);
+      if (collider) {
+        physics.removeCollider(collider, false);
+        loaded.get(keyOf(b)).delete(b);
+      }
+    } else if (hidden.delete(b) && loaded.has(keyOf(b))) loaded.get(keyOf(b)).set(b, solid(b));
+  }
   let last = '';
-  return function update(positions) {
+  return Object.assign(function update(positions) {
     const here = positions.map((p) => [cell(p.x), cell(p.z)]);
     const signature = here.join(';');
     if (signature === last) return;
@@ -150,19 +170,14 @@ function createStreamer(physics, buildings) {
         for (let b = j - SOLID; b <= j + SOLID; b++) if (cells.has(`${a},${b}`)) wanted.add(`${a},${b}`);
     for (const [key, colliders] of loaded) {
       if (wanted.has(key)) continue;
-      for (const collider of colliders) physics.removeCollider(collider, false);
+      for (const collider of colliders.values()) physics.removeCollider(collider, false);
       loaded.delete(key);
     }
     for (const key of wanted) {
       if (loaded.has(key)) continue;
-      loaded.set(key, cells.get(key).map((b) => {
-        const { walls, roof } = prism(b);
-        const points = new Float32Array([...walls, ...roof].flatMap((v) => v.position));
-        const index = Uint32Array.from({ length: points.length / 3 }, (_, n) => n);
-        return physics.createCollider(RAPIER.ColliderDesc.trimesh(points, index));
-      }));
+      loaded.set(key, new Map(cells.get(key).filter((b) => !hidden.has(b)).map((b) => [b, solid(b)])));
     }
-  };
+  }, { suppress, cells, cell });
 }
 
 export function buildLondon(scene, physics, city) {
@@ -232,11 +247,18 @@ export function buildLondon(scene, physics, city) {
   const walls = createPieces({ position: 3, normal: 3, color: 3, along: 1 });
   const roofs = createPieces({ position: 3, normal: 3, color: 3 });
   const colour = new THREE.Color();
+  const ranges = new Map(); // building -> where its triangles are in the merged pieces
   city.buildings.forEach((b, n) => {
     const palette = b.height > GLASS_FROM ? GLASS : BRICKS;
     colour.set(palette[Math.floor(random(n) * palette.length)]);
+    b.paint = colour.getHex();
     const shape = prism(b);
     const wall = walls.at(b.x, b.z);
+    const roofPiece = roofs.at(b.x, b.z);
+    ranges.set(b, [
+      { piece: wall, start: wall.position.length / 3, count: shape.walls.length },
+      { piece: roofPiece, start: roofPiece.position.length / 3, count: shape.roof.length },
+    ]);
     for (const v of shape.walls) {
       wall.position.push(...v.position);
       wall.normal.push(...v.normal);
@@ -244,6 +266,7 @@ export function buildLondon(scene, physics, city) {
       wall.along.push(v.along);
     }
     colour.set(ROOF).offsetHSL(0, 0, (random(n + 7) - 0.5) * 0.12);
+    b.roofPaint = colour.getHex();
     const roof = roofs.at(b.x, b.z);
     for (const v of shape.roof) {
       roof.position.push(...v.position);
@@ -256,5 +279,44 @@ export function buildLondon(scene, physics, city) {
   walls.build(brickwork, scene);
   roofs.build(new THREE.MeshLambertMaterial({ vertexColors: true }), scene);
 
-  return { update: createStreamer(physics, city.buildings), setNight, surfaces };
+  // Buildings, as something else may replace them (see rubble.js).
+  const streamer = createStreamer(physics, city.buildings);
+  const saved = new Map(); // building -> what was in its triangles
+  const chunkMaterial = new THREE.MeshLambertMaterial();
+  const setChunkNight = addWindows(chunkMaterial, { byYaw: true, rest: true });
+  const buildings = {
+    near(x, z, radius) {
+      const found = [];
+      const reach = Math.ceil(radius / SOLID_CELL) + 1;
+      for (let i = streamer.cell(x) - reach; i <= streamer.cell(x) + reach; i++)
+        for (let j = streamer.cell(z) - reach; j <= streamer.cell(z) + reach; j++)
+          for (const b of streamer.cells.get(`${i},${j}`) ?? []) if (Math.hypot(b.x - x, b.z - z) < radius) found.push(b);
+      return found;
+    },
+    describe: (b) => ({ ring: b.ring, height: b.height, colour: b.paint, roofColour: b.roofPaint }),
+    hide(b) {
+      saved.set(b, ranges.get(b).map(({ piece, start, count }) => {
+        const at = piece.geometry.attributes.position;
+        const copy = at.array.slice(start * 3, (start + count) * 3);
+        at.array.fill(0, start * 3, (start + count) * 3); // flat, so drawn as nothing
+        at.needsUpdate = true;
+        return copy;
+      }));
+      streamer.suppress(b, true);
+    },
+    show(b) {
+      ranges.get(b).forEach(({ piece, start }, k) => {
+        const at = piece.geometry.attributes.position;
+        at.array.set(saved.get(b)[k], start * 3);
+        at.needsUpdate = true;
+      });
+      saved.delete(b);
+      streamer.suppress(b, false);
+    },
+  };
+  return {
+    update: streamer,
+    setNight: (on) => { setNight(on); setChunkNight(on); },
+    surfaces, buildings, chunkMaterial,
+  };
 }

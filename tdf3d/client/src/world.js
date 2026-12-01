@@ -14,10 +14,28 @@ const SOLID = 2;
 function createStreamer(physics, blocks) {
   const index = (v) => Math.floor((v + SIZE / 2) / PITCH);
   const byCell = new Map(blocks.map((b) => [`${index(b.x)},${index(b.z)}`, b]));
-  const loaded = new Map(); // cell -> colliders
+  const loaded = new Map(); // cell -> Map(building or street thing -> collider)
+  const hidden = new Set(); // buildings that are somebody else's to collide with now
+  const cellOf = new Map();
+  for (const [cell, b] of byCell) for (const thing of [...b.buildings, ...(b.street ?? [])]) cellOf.set(thing, cell);
+  const solid = (b) => physics.createCollider(
+    RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z),
+  );
   let last = '';
 
-  return function update(positions) {
+  // Take a building's collider away, or give it back.
+  function suppress(b, on) {
+    const collider = loaded.get(cellOf.get(b))?.get(b);
+    if (on) {
+      hidden.add(b);
+      if (collider) {
+        physics.removeCollider(collider, false);
+        loaded.get(cellOf.get(b)).delete(b);
+      }
+    } else if (hidden.delete(b) && loaded.has(cellOf.get(b))) loaded.get(cellOf.get(b)).set(b, solid(b));
+  }
+
+  return Object.assign(function update(positions) {
     const cells = positions.map((p) => [index(p.x), index(p.z)]);
     const signature = cells.join(';');
     if (signature === last) return; // nobody changed block
@@ -31,17 +49,15 @@ function createStreamer(physics, blocks) {
 
     for (const [cell, colliders] of loaded) {
       if (wanted.has(cell)) continue;
-      for (const collider of colliders) physics.removeCollider(collider, false);
+      for (const collider of colliders.values()) physics.removeCollider(collider, false);
       loaded.delete(cell);
     }
     for (const cell of wanted) {
       if (loaded.has(cell)) continue;
       const { buildings, street = [] } = byCell.get(cell);
-      loaded.set(cell, [...buildings, ...street].map((b) => physics.createCollider(
-        RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z),
-      )));
+      loaded.set(cell, new Map([...buildings, ...street].filter((b) => !hidden.has(b)).map((b) => [b, solid(b)])));
     }
-  };
+  }, { suppress, byCell, index });
 }
 
 // What marks a building out, on its front and roof. Unlit, so it shows at night.
@@ -112,6 +128,7 @@ export function buildWorld(scene, physics, blocks) {
   const setNight = addWindows(walls);
   const matrix = new THREE.Matrix4();
   const color = new THREE.Color();
+  const slots = new Map(); // building -> the instance that draws it
 
   for (const list of chunks.values()) {
     // Pavements and parks are flat, visual only.
@@ -129,6 +146,7 @@ export function buildWorld(scene, physics, blocks) {
     buildings.forEach((b, n) => {
       matrix.makeScale(b.w, b.h, b.d).setPosition(b.x, b.h / 2, b.z);
       mesh.setMatrixAt(n, matrix);
+      slots.set(b, { mesh, n });
       mesh.setColorAt(n, color.set(b.colour ?? SITE_COLOURS[b.site]));
     });
     scene.add(mesh);
@@ -144,5 +162,43 @@ export function buildWorld(scene, physics, blocks) {
   }
   for (const list of areas.values()) createStreetscape(scene, list);
 
-  return { update: createStreamer(physics, blocks), setNight };
+  const streamer = createStreamer(physics, blocks);
+  const gone = new THREE.Matrix4().makeScale(0, 0, 0);
+  // Buildings, as something else may replace them (see rubble.js).
+  const buildings = {
+    // Those within `radius` of (x, z), not the hospitals and police stations.
+    near(x, z, radius) {
+      const found = [];
+      const reach = Math.ceil(radius / PITCH) + 1;
+      for (let i = streamer.index(x) - reach; i <= streamer.index(x) + reach; i++)
+        for (let j = streamer.index(z) - reach; j <= streamer.index(z) + reach; j++)
+          for (const b of streamer.byCell.get(`${i},${j}`)?.buildings ?? [])
+            if (!b.site && Math.hypot(b.x - x, b.z - z) < radius) found.push(b);
+      return found;
+    },
+    describe: (b) => ({
+      ring: [[b.x - b.w / 2, b.z - b.d / 2], [b.x + b.w / 2, b.z - b.d / 2],
+        [b.x + b.w / 2, b.z + b.d / 2], [b.x - b.w / 2, b.z + b.d / 2]],
+      height: b.h, colour: b.colour,
+    }),
+    hide(b) {
+      const { mesh, n } = slots.get(b);
+      mesh.setMatrixAt(n, gone);
+      mesh.instanceMatrix.needsUpdate = true;
+      streamer.suppress(b, true);
+    },
+    show(b) {
+      const { mesh, n } = slots.get(b);
+      mesh.setMatrixAt(n, matrix.makeScale(b.w, b.h, b.d).setPosition(b.x, b.h / 2, b.z));
+      mesh.instanceMatrix.needsUpdate = true;
+      streamer.suppress(b, false);
+    },
+  };
+  // The same look for the pieces of a building, which move (see rubble.js).
+  const chunkMaterial = new THREE.MeshLambertMaterial();
+  const setChunkNight = addWindows(chunkMaterial, { rest: true });
+  return {
+    update: streamer, buildings, chunkMaterial,
+    setNight: (on) => { setNight(on); setChunkNight(on); },
+  };
 }

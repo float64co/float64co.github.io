@@ -34,6 +34,9 @@ The city is dressed as London (`client/src/streetscape.js`, `client/src/london.j
 ### Weapons
 Scroll on foot: bare hands, Glock 17, BRN-180, shotgun, rocket launcher and C4. Rockets and C4 go off with a blast that hurts people (you too, unless suited), throws and wrecks cars and blows over street lights; walls shelter from it, and buildings are not damaged. Click to throw C4, which sticks to what it hits, up to eight at once; right click, with C4 out, sets it all off.
 
+### Breakable buildings
+`var_destructible=1` makes the buildings within `var_destructible_radius` metres of you (200 by default) breakable, as in the `destructible` demo: they become hollow shells of blocks, which bullets chip away, rockets and C4 blow holes in, and which come down in pieces when what holds them up is gone. Buildings you have not touched are swapped back when you move off. You can see the change at the edge of the radius, as the blocks are squarer than the real buildings. People and traffic still steer round the old outlines, and vehicles do not damage the walls.
+
 ### Police
 One officer in five is a robot (white and blue, one eye, bars across the chest). At five stars some police cars are unmarked: plain black, with blue lights in the grille and windows.
 

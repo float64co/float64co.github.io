@@ -786,6 +786,13 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
       return { hp, distance: standing.distance };
     }
     if (!collider) return null;
+    // A building that can be broken.
+    const chunk = rubble?.chunkOf(collider);
+    if (chunk) {
+      rubble.destruction.hit(chunk, amount, new THREE.Vector3(from.x + dir.x * reach, from.y + dir.y * reach, from.z + dir.z * reach),
+        new THREE.Vector3(dir.x, dir.y, dir.z), 3);
+      return { hp: undefined, distance: reach };
+    }
     const member = gang.shoot(collider, from.y + dir.y * reach, amount, dir.x * 2, dir.z * 2);
     if (member) {
       wanted.report(member.hp ? 'hurt' : 'kill');
@@ -807,6 +814,50 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
       return { hp: sim.damage(entry.ped, amount), distance: reach };
     }
     return null;
+  }
+
+  let rubble = null; // buildings that can be broken, once there are any (see rubble.js)
+
+  // Falling debris, and anything else of buildings flying about, hurts and knocks
+  // over whoever it hits. Returns obstacles for the pedestrians it has hit, which
+  // is what knocks them over.
+  const hitUntil = new WeakMap(); // who -> when they can next be hit
+  function debris(garage) {
+    if (!rubble?.on || !rubble.dangerous) return [];
+    const targets = [];
+    const at = (who, x, z, feet, hit) => {
+      if ((hitUntil.get(who) ?? 0) <= sim.time) targets.push({ who, x, z, feet, height: 1.8, hit });
+    };
+    const { current } = garage;
+    if (current.name === 'on foot' && !current.down) {
+      const p = current.body.translation();
+      at(current, p.x, p.z, p.y - 0.85, (hit) => {
+        if (!suit.on) damage += hit.amount;
+        current.knock(hit.vx, hit.vz);
+      });
+    }
+    const down = [];
+    for (const ped of sim.peds) {
+      at(ped, ped.x, ped.z, 0, (hit) => {
+        sim.damage(ped, hit.amount, { vx: hit.vx, vz: hit.vz });
+        // The simulation knocks over whoever a fast thing is beside.
+        down.push({ x: ped.x, z: ped.z, r: 0.4, speed: Math.max(3, Math.hypot(hit.vx, hit.vz)), vehicle: true,
+          hx: 0, hz: 1, halfL: 0.4, halfW: 0.4, vx: hit.vx, vz: hit.vz });
+      });
+    }
+    for (const actor of [...police.officers(), ...gang.afoot()]) {
+      if (actor.down) continue;
+      at(actor, actor.x, actor.z, actor.altitude ?? 0, (hit) => {
+        if (actor.hurt(hit.amount, hit.vx, hit.vz) > 0) actor.knock(hit.vx, hit.vz);
+      });
+    }
+    for (const actor of squad.afoot()) at(actor, actor.x, actor.z, 0, (hit) => squad.struck(actor, hit.amount, hit.vx, hit.vz));
+    for (const hit of rubble.hits(targets)) {
+      hitUntil.set(hit.target.who, sim.time + 0.7);
+      hit.target.hit(hit);
+    }
+    if (down.length) syncRagdolls();
+    return down;
   }
 
   // Several hits at once count as one of each crime they amount to.
@@ -912,6 +963,8 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
       if (!suit.on) damage += hit.amount * SELF;
       if (hit.strength > 0.2 && !current.down) current.knock(hit.vx, hit.vz);
     });
+    // Walls take what they shelter from.
+    rubble?.destruction.explode(new THREE.Vector3(point.x, point.y, point.z), radius, most, push);
   }
 
   return {
@@ -919,6 +972,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
     shoot,
     explode,
     volley,
+    attach(destructible) { rubble = destructible; },
     report: (crime) => wanted.report(crime),
     buses: { body: buses, windows: busWindows },
     sight,
@@ -1048,6 +1102,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
         obstacles.push({ ...f, r: RADIUS.car, speed: Math.hypot(f.vx, f.vz), vehicle: true });
       }
       const p = garage.current.body.translation();
+      obstacles.push(...debris(garage));
       sim.step(dt, { x: p.x, z: p.z }, obstacles, poles.segments());
       syncBodies();
       // Anyone newly down beside the player's moving vehicle was run over by it.

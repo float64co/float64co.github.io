@@ -15,7 +15,7 @@ const TUNE_HELP = {
   mouse: 'mouse sensitivity',
 };
 
-export function createVariables({ garage, view, fps, traffic, clock, perf, resolution, radio, lighting }) {
+export function createVariables({ garage, view, fps, traffic, clock, perf, resolution, radio, lighting, rubble }) {
   // set() returns false if the value is not acceptable.
   const flag = (help, get, set) => ({
     help: `${help} (1|0)`,
@@ -66,6 +66,9 @@ export function createVariables({ garage, view, fps, traffic, clock, perf, resol
         return true;
       },
     },
+    var_destructible: flag('buildings near you can be shot and blown apart', () => rubble.on, (on) => { rubble.on = on; }),
+    var_destructible_radius: ranged('how far from you that is, metres (200 usually)', 30, 250,
+      () => rubble.radius, (n) => { rubble.radius = n; }),
     var_resolution: ranged('drawing sharpness; lower is easier on the graphics card', 0.25, 1,
       () => resolution.get(), (n) => resolution.set(n)),
     var_tonemap: flag('film-like tone mapping', () => lighting.tonemap, (on) => { lighting.tonemap = on; }),

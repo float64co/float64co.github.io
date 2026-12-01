@@ -25,6 +25,7 @@ function setup() {
     garage, view, fps, traffic, clock: createClock(),
     perf: { isOn: () => measuring > 0, level: () => measuring, set: (n) => { measuring = n; } }, radio: { on: true, volume: 0.6, folder: null, stations: [] }, resolution: { get: () => 1, set() {} },
     lighting: { tonemap: true, sky: true, shading: true, glow: true },
+    rubble: { on: false, radius: 100 },
   });
   const commands = createCommands({ garage });
   return { garage, traffic, variables, fps, say: (line) => run(commands, variables, line) };

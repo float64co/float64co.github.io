@@ -20,6 +20,16 @@ export const WINDOW_VERTEX = `
   vWindowNormal = objectNormal; // the buildings are boxes square to the axes
 `;
 
+// For boxes that move (see rubble.js): the pattern is worked out from where the
+// box was when it was made, scaled to its size, so that it travels with it instead
+// of sliding over it as it falls. restCentre is that place.
+export const REST_VERTEX = `
+  vec3 windowSize = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  vec4 windowPoint = vec4(transformed * windowSize + restCentre, 1.0);
+  vWindowPoint = (modelMatrix * windowPoint).xyz;
+  vWindowNormal = objectNormal;
+`;
+
 // By day: dark panes in white frames, as on a London terrace.
 export const SASH_FRAGMENT = `
   if (abs(vWindowNormal.y) < 0.5 && vWindowPoint.y > 0.6) {
@@ -61,24 +71,31 @@ export const WINDOW_FRAGMENT = `
 // Add the windows to a MeshLambertMaterial. Returns a switch for them.
 // byLength: for walls at any angle, which say how far along them each vertex is
 // in an `along` attribute.
-export function addWindows(material, { byLength = false } = {}) {
+// byYaw: the same for instanced boxes, which say which way the wall they were cut
+// from runs in a `wallYaw` attribute (see rubble.js). rest: for instanced boxes
+// that move, with a `restCentre` attribute (see REST_VERTEX).
+export function addWindows(material, { byLength = false, byYaw = false, rest = false } = {}) {
   const windowsLit = { value: 0 };
+  const along = byLength || byYaw;
   const declare = 'varying vec3 vWindowPoint;\nvarying vec3 vWindowNormal;\n';
-  const adapt = (code) => (byLength
+  const adapt = (code) => (along
     ? code.replaceAll('sideways ? vWindowPoint.z : vWindowPoint.x', 'vAlong') : code);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.windowsLit = windowsLit;
     shader.uniforms.ambientShade = shading.ambient;
     shader.uniforms.windowGlow = shading.windows;
-    const extra = byLength ? 'varying float vAlong;\n' : '';
-    shader.vertexShader = declare + extra + (byLength ? 'attribute float along;\n' : '') + shader.vertexShader
-      .replace('#include <project_vertex>',
-        `#include <project_vertex>\n${WINDOW_VERTEX}${byLength ? '  vAlong = along;\n' : ''}`);
+    const extra = along ? 'varying float vAlong;\n' : '';
+    const attribute = (byLength ? 'attribute float along;\n' : byYaw ? 'attribute float wallYaw;\n' : '')
+      + (rest ? 'attribute vec3 restCentre;\n' : '');
+    const set = byLength ? '  vAlong = along;\n'
+      : byYaw ? '  vAlong = dot(vWindowPoint.xz, vec2(cos(wallYaw), sin(wallYaw)));\n' : '';
+    shader.vertexShader = declare + extra + attribute + shader.vertexShader
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${rest ? REST_VERTEX : WINDOW_VERTEX}${set}`);
     shader.fragmentShader = `uniform float windowsLit;\nuniform float ambientShade;\nuniform float windowGlow;\n${declare}${extra}` + shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>\n${adapt(SASH_FRAGMENT)}${AMBIENT_FRAGMENT}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${adapt(WINDOW_FRAGMENT)}`);
   };
   // So that three.js does not reuse one kind of shader for the other.
-  material.customProgramCacheKey = () => `windows ${byLength}`;
+  material.customProgramCacheKey = () => `windows ${byLength} ${byYaw} ${rest}`;
   return (on) => { windowsLit.value = on ? 1 : 0; };
 }

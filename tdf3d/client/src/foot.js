@@ -10,6 +10,7 @@ import { headGeometry, headMaterial } from './head.js';
 import { createRagdoll } from './ragdoll.js';
 import { FALL, fallDamage } from './knockdown.js';
 import { pushOut } from './officers.js';
+import { PLAYER } from './destruction.js';
 
 export const WALK_TUNE = { walk: 2.5, run: 7, turn: 2.8, mouse: 0.0025 }; // mouse: radians per pixel
 
@@ -39,7 +40,9 @@ export function createWalker(name, scene, physics, spawn) {
       // So that a long fall can't carry them through a roof.
       .lockRotations().setCanSleep(false).setCcdEnabled(true),
   );
-  physics.createCollider(RAPIER.ColliderDesc.capsule(0.5, 0.35).setMass(80).setFriction(0), body);
+  // In a group of its own, so that small fragments of buildings do not shove it.
+  physics.createCollider(RAPIER.ColliderDesc.capsule(0.5, 0.35).setMass(80).setFriction(0)
+    .setCollisionGroups((PLAYER << 16) | 0xffff), body);
 
   const mesh = new THREE.Group(); // origin at the capsule centre, feet at -0.85
   const upright = new THREE.Group(); // hidden while knocked down
