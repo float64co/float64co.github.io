@@ -24,6 +24,7 @@
     0x08 .... The shopping list
     0x09 .... Bonus: the battery-free crystal set
     0x0A .... Sources and sign-off
+    APPENDIX A .... Building it alone, connection by connection
 
 
 --[ 0x00  READ THIS FIRST ]-----------------------------------------------------
@@ -37,11 +38,14 @@
     short. If it disturbs any other radio, pull the battery. Do not use it
     near airfields or aboard aircraft or boats.
 
+  * BUILDING ON YOUR OWN? Appendix A has safety, soldering, and every
+    connection one at a time.
+
   * IT IS FIDDLY. Your hand will shift the tuning. Strong stations may
     overlap. That is part of the deal at this parts count.
 
-  The stats:   28 components + knobs, board, battery and aerial
-               about GBP 40-55 ex VAT (see 0x08)
+  The stats:   37 components + knobs, board, battery and aerial
+               about GBP 41-56 ex VAT (see 0x08)
 
 
 --[ 0x01  HOW THE BEAST WORKS ]-------------------------------------------------
@@ -67,13 +71,22 @@
 
 --[ 0x02  THE SCHEMATICS ]------------------------------------------------------
 
-  Same names join up: +9V to +9V, GND to GND, and (X) to (X). (X) is the
-  collector of Q1. Wires only connect where you see a "+".
+  Same names join up: +9V to +9V, (+9D) to (+9D), GND to GND, and (X) to (X).
+  (X) is the collector of Q1. Wires only connect where you see a "+".
+
+  (+9D) is the detector's own filtered supply. It stops the loud swings of
+  the audio amplifier reaching Q1, which can otherwise make it putter.
 
   SHEET 1: DETECTOR
   -----------------
 
-      +9V ----+-------------+---------------------+
+      +9V ---[R8 100]---+--------- (+9D)
+                        |
+                       === C17 100u  (+ on top)
+                        |
+                       GND
+
+    (+9D) ----+-------------+---------------------+
               |             |                     |
               |         +---+---+                === C11 1n
              [R1]       |       |                 |
@@ -81,8 +94,8 @@
               |         |       |
               |         +---+---+
               |             |
-              |             +-------------+----------- (X) ---- aerial
-              |             |             |
+              |             +-------------+----------- (X) --||-- aerial
+              |             |             |              C19 4p7
               |             C             |
               +----------B  Q1 2N3904    === C3 10p
               |             E             |
@@ -108,20 +121,33 @@
                            +-----|(-----+
                            |            |
                          +-+------------+-+
-                         | 1            8 |        +9V ---+
-                         |      IC1     6 +---------------+
-  from C4 ---+           |     LM386      |               |
-             |      +----+ 3              |              === C8 100u
-           [VR1]<---+    |              5 +---+           |  (+ on top)
-            10k       +--+ 2              |   |          GND
-             |        |  |      4         |   |    C7 220u
-             |        |  +------+---------+   +-------|(------[LS1]---GND
-            GND       |         |                 (+ side      8 ohm
-                      +---------+                  to pin 5)
-                                |
-                               GND
+                         | 1            8 |
+          (W) -----------+ 3            6 +----------- +9V
+          GND -----------+ 2    IC1     7 +----------- (P7)
+          GND -----------+ 4   LM386    5 +----------- (OUT)
+                         +----------------+
 
-  (Pin 7 is left unconnected.)
+   INPUT AND VOLUME
+
+      from C4 -------- VR1 top
+                       VR1 10k log; wiper = (W); bottom to GND
+      (W) ---||--- GND       C18 1n     keeps radio signals out of the amp
+
+   SPEAKER OUTPUT
+
+      (OUT) ---+---|(---[LS1 8 ohm]--- GND    C7 220u (+ side to pin 5)
+               |
+               +---[R7 10]---||--- GND        C14 47n: stops IC1 oscillating
+
+   AMPLIFIER SUPPLY AND BYPASS (all close to IC1)
+
+      +9V ----+----------+
+              |          |
+             === C8     === C16
+              |  100u    |  100n
+             GND        GND                   C8: + side on top
+
+      (P7) ---|(--- GND     C15 10u (+ side to pin 7): less hum and putter
 
 
   SHEET 3: THE KNOB
@@ -135,6 +161,8 @@
              GND      +-----+-----+     GND    [VR2] 100k lin
                             |                    |<------+  wiper
                            GND                   |       |
+                                              [R9 4k7]   |
+                                                 |       |
                                                 GND      |
                                                          |
                   +--------------------------------------+
@@ -145,6 +173,9 @@
                   |                      /_\  D1 BB202
                  GND                      |   (cathode = the bar, on top)
                                          GND
+
+  R9: the bottom end of VR2 does not go straight to GND. Join it to GND
+  through R9 (4k7). This keeps about 0.2 V on D1 at one end of the knob.
 
 
 --[ 0x03  PARTS AND PINOUTS ]---------------------------------------------------
@@ -163,6 +194,9 @@
    R3    1k               emitter resistor
    R4    4k7              audio filter
    R6    100k             isolates D1 from the knob circuit
+   R7    10 ohm           with C14, stops the audio amp oscillating
+   R8    100 ohm          detector supply filter
+   R9    4k7              keeps a little voltage on D1
    C1    1n               base to ground
    C2    2n2              quench
    C3    10p              feedback
@@ -176,6 +210,12 @@
    C11   1n               RF ground at top of L1
    C12   330n             regulator input
    C13   100n             regulator output
+   C14   47n              with R7 on the speaker output
+   C15   10u electro      amp bypass, pin 7
+   C16   100n             RF decoupling at the amp
+   C17   100u electro     detector supply filter
+   C18   1n               keeps RF out of the amp input
+   C19   4p7              aerial coupling
    VR1   10k log          VOLUME knob
    VR2   100k linear      TUNING knob
    LS1   8 ohm            speaker
@@ -210,7 +250,7 @@
                   |   |   |   |   |   |      |
                    \_/ \_/ \_/ \_/ \_/      ---
                   /                   \
-              to +9V               to (X)
+             to (+9D)              to (X)
 
    Squeeze the turns together .... tunes LOWER
    Stretch them apart ............ tunes HIGHER
@@ -226,6 +266,9 @@
    * D1 is a surface-mount speck about 1 mm long. Use fine tweezers and a
      magnifier.
    * Mount the pots on a panel or bracket so your hand stays away from L1.
+   * Fit C14, R7, C15 and C16 within a centimetre or so of IC1, and C17 next
+     to the detector.
+   * Give the speaker its own return wire to the battery negative.
 
    A suggested floor plan:
 
@@ -242,14 +285,15 @@
       +--------------------------------------------------------------+
          <----- RF: keep tight ----->  <---- audio: relaxed ---->
 
-   Aerial: 30-75 cm of wire on (X). If that stops the circuit working, couple
-   it through a few pF instead (one extra capacitor).
+   Aerial: 30-75 cm of wire, joined to (X) through C19. C19 stops the aerial
+   loading the detector too heavily. Never join the wire straight to (X).
 
 
 --[ 0x06  BRING IT TO LIFE ]----------------------------------------------------
 
    [ ] Before fitting D1, power up and put a multimeter on the top of VR2.
        It should read about 5 V. If it does not, STOP and check IC2.
+   [ ] Check (+9D). It should be a few tenths of a volt below the battery.
    [ ] Fit D1. Connect the battery.
    [ ] Listen for a loud hiss. Hiss means the detector is alive.
    [ ] Set VR2 (tuning) to the middle.
@@ -265,6 +309,8 @@
    No hiss, silence         Check Q1 pinout, battery, IC1 wiring. Shorten
                             leads. Try more or less aerial.
    Hiss but no stations     Move CT, adjust L1, move the aerial.
+   Howl, putter or thumping Check C14-C18 and R7, R8 are fitted close to the
+                            parts they protect. Shorten audio leads.
    Knob misses band ends    Try a larger C9 for more range, then reset CT.
    Tuning jumps near hand   Mount the pots further from L1.
    Tuning drifts            IC2 needs about 7 V in. Change the battery.
@@ -292,18 +338,22 @@
    R1           22k                           707-7779   1    1.22/10
    R2           10k                           707-7745   1    ?
    R3           1k                            707-7666   1    ?
-   R4           4k7                           707-7726   1    1.45/10
+   R4,R9        4k7                           707-7726   2    1.45/10
    R6           100k                          707-7824   1    ?
-   C1,C11       1n ceramic                    173-4837   2    ?
+   C1,C11,C18   1n ceramic                    173-4837   3    ?
    C2           2n2 ceramic                   146-3476   1    ?
    C3           10p ceramic                   538-1146   1    ?
-   C4,C10,C13   100n ceramic                  538-1427   3    1.16/5
+   C4,10,13,16  100n ceramic                  538-1427   4    1.16/5
    C5           10n ceramic                   173-4777   1    ?
    C9           33p ceramic                   144-1958   1    ?
    C12          330n ceramic                  194-0631   1    ?
-   C6           10u 25V electrolytic          170-1189   1    ?
+   C6,C15       10u 25V electrolytic          170-1189   2    ?
    C7           220u 25V electrolytic         181-5072   1    ?
-   C8           100u 25V electrolytic         711-1090   1    ?
+   C8,C17       100u 25V electrolytic         711-1090   2    ?
+   R7           10 ohm resistor               (any)      1    ?
+   R8           100 ohm resistor              (any)      1    ?
+   C14          47n ceramic                   (any)      1    ?
+   C19          4p7 ceramic                   (any)      1    ?
    VR1          10k log pot                   249-9092   1    ?
    VR2          100k linear pot               288-8837   1    ?
    LS1          8 ohm speaker, bare leads     102-775    1    3.21
@@ -314,7 +364,7 @@
 
    DAMAGE REPORT
      Listed prices ............ about GBP 26.75 ex VAT
-     Estimated total .......... GBP 40-55 ex VAT  (GBP 48-66 inc 20% VAT)
+     Estimated total .......... GBP 41-56 ex VAT  (GBP 49-67 inc 20% VAT)
      Not included ............. battery, delivery
 
    The total above the listed prices is a guess. Also check: pack sizes, that
@@ -355,6 +405,315 @@
                  bbc-radio-5-live-to-close-more-am-transmitters/
    Long wave   https://newatlas.com/technology/
                  bbc-shuts-down-radio-service-tv-next/
+
+
+================================================================================
+  APPENDIX A:  BUILDING IT ALONE
+================================================================================
+
+--[ FIRST, THE BASICS ]---------------------------------------------------------
+
+  BEFORE YOU DECIDE TO BUILD ALONE
+    These instructions let you follow every connection. They cannot promise
+    the circuit works: nobody has built it. When something does not behave as
+    written, the fault may be yours or the design's. A radio club or an online
+    homebrew group can tell you which. Asking them is not cheating.
+
+  1.  SAFETY
+  ----------
+   * Eye protection when soldering and when snipping leads: offcuts fly.
+   * Ventilate. Do not breathe flux smoke. Wash hands after handling solder.
+   * The iron is over 300 C. Always return it to its stand.
+   * Power OFF before you solder, move a wire or fit a part.
+   * Use the fuse. Never replace it with a bigger one or a piece of wire.
+   * A 12 V supply will not shock you, but a short can burn wiring.
+   * Do not open a mains power supply. Buy a ready-made, enclosed one.
+   * Once any transmitter stage is fitted, never press PTT without the
+     dummy load or a proven aerial on the socket.
+
+
+  2.  TOOLS AND EXTRAS  (not all are in the price list)
+  -----------------------------------------------------
+   temperature-controlled iron, fine tip    stand and brass wool
+   leaded or lead-free solder, 0.7 mm       desoldering braid or pump
+   flux pen                                 side cutters (flush)
+   fine long-nose pliers                    tweezers
+   wire strippers                           small screwdrivers
+   PLASTIC trimming tool                    magnifier
+   multimeter                               drill, small bits, small file
+   hacksaw or board cutter                  vice or "helping hands"
+   hook-up wire, several colours            thin 50 ohm coax (RG174)
+   spare copper-clad offcuts (for pads and screens)
+   glue (superglue) and polystyrene cement or beeswax
+   labels or a marker pen                   a notebook
+
+
+  3.  SOLDERING
+  -------------
+   1. Clean the board until bright (fine wire wool), then do not finger it.
+   2. Wipe the iron tip and give it a touch of solder.
+   3. Put the tip against BOTH things to be joined. Count one, two.
+   4. Feed solder into the JOINT, not onto the tip.
+   5. Remove solder, then iron. Hold still until it sets.
+
+   GOOD joint: smooth, hugs both parts, like a small cone.
+   BAD joint:  a ball sitting on top, grainy, or cracked. Add flux and reheat.
+
+   * A big ground plane soaks up heat: use a wider tip or a few degrees more.
+   * Semiconductors and crystals: 3 seconds, then let cool.
+   * Enamelled wire must have the enamel removed before it will solder.
+     Scrape with a blade, or hold in a hot blob of solder until it tins.
+     Check with the meter: no beep means enamel is still there.
+   * Practise 20 joints on a scrap before you begin.
+
+
+  4.  READING PARTS
+  -----------------
+   Measure every resistor with the meter before fitting it.
+
+   RESISTOR COLOURS (digits)
+     black 0   brown 1   red 2     orange 3   yellow 4
+     green 5   blue 6    violet 7  grey 8     white 9
+     4-band: digit, digit, number of zeros, tolerance
+     5-band: digit, digit, digit, number of zeros, tolerance
+     As a multiplier, gold means x 0.1.
+
+   CAPACITOR CODES (printed digits: two figures, then number of zeros, in pF)
+     8R2 = 8.2p    100 = 10p     101 = 100p    221 = 220p
+     471 = 470p    102 = 1n      103 = 10n     473 = 47n
+     104 = 100n    105 = 1u
+     CAREFUL: "100" means 10p, not 100p.
+
+   UNITS     1000 pF = 1 nF      1000 nF = 1 uF
+
+   Sort parts into labelled bags before you start. Capacitors look alike.
+
+
+  5.  WHICH LEG IS WHICH
+  ----------------------
+   Check EVERY part against its maker's datasheet. Pin order varies between
+   makers, and a wrong guess usually destroys the part.
+
+     PART          VIEW                              LEGS, left to right
+     -----------   -------------------------------   -------------------
+     2N3904        flat face to you, legs down       E  B  C
+     J310, BF199, 2N3866, 78L05, 78L08, 78L09        READ THE DATASHEET
+     GALI-84+, ADE-1+, BB202, MC3361                 READ THE DATASHEET
+     BF998, CA3189E, SFE10.7, LM358                  READ THE DATASHEET
+
+     LM386, seen from ABOVE, notch or dot at the top:
+
+                      +---\_/---+
+                    1 |         | 8
+                    2 |         | 7
+                    3 |         | 6
+                    4 |         | 5
+                      +---------+
+
+   WHICH WAY ROUND
+     diode (1N4148, 1N5822)  the printed BAND is the cathode, drawn as the bar
+     electrolytic capacitor  the printed STRIPE is the NEGATIVE leg; the
+                             longer leg is positive. Backwards, it can burst.
+     electret microphone     the pad joined to the metal case is negative
+     ceramic capacitors, resistors, crystals, coils:  either way round
+     transformers            YES, the ends matter (see the coil section)
+
+   RELAYS
+     Do not guess the pins. Get the datasheet for your exact relay; note
+     whether its drawing is seen from BELOW. Then confirm with the meter:
+       - coil: reads a few hundred ohms or more
+       - at rest, COM beeps to NC
+       - powered from 12 V, COM beeps to NO
+     Draw your own pin diagram and keep it.
+
+
+  6.  BUILDING ON COPPER BOARD
+  ----------------------------
+   The whole copper face is GND. Two easy methods:
+
+   "DEAD BUG"    grounded legs solder straight to the copper. Other joints
+                 hang in the air, held up by the parts.
+   "PADS"        cut little squares of copper board (about 5 mm), glue them
+                 copper side up, and use each as one connection point. Easier
+                 to follow and to repair. RECOMMENDED.
+
+     one pad = one named point in the schematic
+
+          part ----[ pad ]---- part
+          ===========================  <- main board copper = GND
+
+   * Check with the meter that each new pad does NOT beep to ground.
+   * LM386: glue it on its back, or use a small piece of stripboard.
+   * Keep leads short, especially anything at radio frequency. Audio and
+     power wires may be longer.
+   * To ground something, solder to the copper close by, not to a far point.
+   * Coax: the braid is soldered to GND at BOTH ends.
+   * Coils: hold them down with a spot of glue once tested.
+   * Mark each supply wire with its own colour.
+
+   A PRACTICAL SIZE: several small boards, one per block, joined by coax,
+   mounted on one base. A mistake then means redoing one small board.
+
+
+  7.  RULES FOR EVERY STAGE
+  -------------------------
+   a) Mark off each connection on a copy of the sheet as you solder it.
+   b) Check it again with the meter.
+   c) Before power: check resistance from the stage's supply to GND. Near
+      zero means a short.
+   d) Power through a current limit or an ammeter. Anything hot: switch off.
+   e) Measure DC volts and write them down.
+   f) Test the stage before building the next.
+
+--[ INSTRUMENTS AND WORDS ]-----------------------------------------------------
+
+  USING YOUR INSTRUMENTS
+
+  MULTIMETER
+    Volts: set to DC volts, black lead on the ground plane, touch the red lead
+    to the point. Resistance and "beep": only with the power OFF.
+    Current: power off, break the supply wire, put the meter in the gap, set
+    the current range, then power on. Put the leads back to volts afterwards:
+    a meter left on current will short the supply.
+
+  RF PROBE (to see whether an oscillator is running)
+    Build:  point under test -||1n- (a) ;  1N5711 from (a) to GND, band to
+            (a) ;  (a) -[100k]- (b) ;  (b) -||10n- GND
+    Read DC volts at (b). The sign is negative; the size shows roughly how
+    much RF there is. Zero means no oscillation. The probe itself pulls a
+    VHF circuit off tune a little, so peak gently and recheck.
+
+  SDR OR SECOND RECEIVER (to find frequencies)
+    Put a short wire on its aerial socket and hold it NEAR, not touching, the
+    circuit. Look for a carrier that appears when you switch the circuit on
+    and moves when you adjust it. Never connect a transmitter directly to it.
+
+  NanoVNA (to set filters)
+    Calibrate first (open, short, load, through) over the range you need.
+    Filter input to port 1, output to port 2, short leads, ground to ground.
+    S21 is the loss through the filter: 0 dB is no loss, -30 dB is strong
+    rejection. Turn trimmers until the curve matches the figures given.
+
+  SPECTRUM ANALYSER, tinySA (to find unwanted signals)
+    PROTECT IT. Never connect a transmitter without the 40 dB attenuator.
+    Start with more attenuation than you need. Set the span, use "max hold",
+    and use markers to read how far each spike is below the biggest one.
+
+  DUMMY LOAD
+    A 50 ohm resistor that stands in for an aerial, so you can transmit
+    without radiating. It gets warm. Use non-wirewound resistors.
+
+  WORDS USED HERE
+    GND        the common return: the copper of the board
+    rail       a supply wire feeding several parts
+    bias       the steady DC voltages that set up a transistor
+    decoupling a capacitor from a supply to GND, close to a stage
+    tank       a coil and capacitor that resonate at one frequency
+    peak       adjust for the strongest signal
+    trimmer    a small capacitor set with a PLASTIC screwdriver
+    C0G / NP0  a capacitor type that barely changes with temperature
+    LO         local oscillator
+    IF         intermediate frequency, where most filtering happens
+    mixer      combines two frequencies to make sum and difference
+    deviation  how far FM moves the frequency when you speak
+    dBm        a power level; -57 dBm is about two millionths of a milliwatt
+
+--[ THE CONNECTION LISTS ]------------------------------------------------------
+
+  HOW TO READ THE CONNECTION LISTS
+     [ ] A - B            join point A to point B with wire or directly
+     [ ] A - 10k - B      fit a 10k resistor between A and B
+     [ ] A - 100n - GND   fit a 100n capacitor from A to the ground plane
+     [ ] pad "x"          a new, spare connection point that you create
+     (NAME)               a named point: every place with that name is one wire
+     "stripe to GND"      electrolytic capacitor: striped (minus) leg to ground
+     "band to X"          diode: the painted band goes to X
+
+    One line is one part or one wire. Tick it only after you have checked it.
+    If a list and a schematic seem to disagree, STOP and work out why before
+    soldering. Do not guess.
+
+  BUILD 0: AUDIO AMPLIFIER (build and test this first)
+  ----------------------------------------------------
+  Follow the audio schematic.
+
+   [ ] glue IC1 (LM386) upside down or use a scrap of stripboard; find pin 1
+   [ ] pin 2 - GND ;  pin 4 - GND
+   [ ] battery + = +9V ;  battery minus = GND
+   [ ] pin 6 - +9V ;  C8 100u and C16 100n from pin 6 to GND
+       (C8: stripe to GND)
+   [ ] pin 1 - C6 10u - pin 8   (+ side to pin 1)
+   [ ] pin 7 - C15 10u - GND   (+ side to pin 7)
+   [ ] VR1 bottom - GND ;  VR1 wiper - pin 3 ;  C18 1n from pin 3 to GND
+   [ ] pin 5 - C7 220u - speaker   (+ side to pin 5)
+   [ ] other speaker terminal - GND
+   [ ] pin 5 - R7 10 ohm - C14 47n - GND
+
+   CHECK BEFORE GOING ON
+     Pin 6 about 9 V, pin 5 about 4.5 V.
+     Touch VR1 top with a metal tool, volume up: loud buzz.
+
+  DETECTOR, BUILD 1: SUPPLY FILTER AND COIL
+  -----------------------------------------
+  Follow the detector schematic.
+
+   [ ] +9V - R8 (100 ohm) - (+9D)
+   [ ] (+9D) - C17 100u - GND   (stripe to GND)
+   [ ] wind L1 as shown in the coil section; scrape and tin both ends
+   [ ] (+9D) - one end of L1 ;  other end of L1 - (X)
+   [ ] CT trimmer across L1 (one leg to (+9D), one to (X))
+   [ ] (+9D) - C11 1n - GND
+
+   CHECK BEFORE GOING ON
+     Meter, power off: (+9D) does not beep to GND.
+     (X) to (+9D) beeps (the coil joins them).
+
+  DETECTOR, BUILD 2: THE TRANSISTOR
+  ---------------------------------
+  Follow the detector schematic.
+
+   [ ] Q1 collector - (X)   (find E, B, C first)
+   [ ] (+9D) - R1 22k - Q1 base
+   [ ] Q1 base - R2 10k - GND
+   [ ] Q1 base - C1 1n - GND
+   [ ] C3 10p between Q1 collector and emitter
+   [ ] Q1 emitter - L2 2.2 uH choke - pad "A"
+   [ ] A - R3 1k - GND
+   [ ] A - C2 2n2 - GND
+   [ ] A - R4 4k7 - pad "B"
+   [ ] B - C5 10n - GND
+   [ ] B - C4 100n - to VR1 top (the volume control)
+
+   CHECK BEFORE GOING ON
+     Powered: base about 2.7 V, emitter about 2.0 V (estimates).
+     Collector about the same as (+9D).
+     The meter itself can stop the oscillation while it touches. Normal.
+
+  DETECTOR, BUILD 3: THE TUNING KNOB (and C19 below)
+  --------------------------------------------------
+  Follow the tuning knob schematic.
+
+   [ ] IC2 78L05: input - +9V ; ground - GND   (check its datasheet)
+   [ ] C12 330n from input to GND ;  C13 100n from output to GND
+   [ ] IC2 output - top of VR2
+   [ ] bottom of VR2 - R9 4k7 - GND
+   [ ] VR2 wiper (middle) - pad "w"
+   [ ] w - C10 100n - GND
+   [ ] w - R6 100k - pad "d"
+   [ ] d - C9 33p - (X)
+   DO NOT FIT D1 YET. First do the check below, then:
+   [ ] D1 BB202 from d to GND, BAR (cathode) to d
+
+   CHECK BEFORE GOING ON
+     Before fitting D1: top of VR2 reads about 5 V.
+     Turning the knob moves pad "w" smoothly from about 0.2 V to near 5 V.
+
+  AERIAL
+   [ ] (X) - C19 4p7 - pad "y"
+   [ ] y - 30-75 cm of wire. Never join the wire straight to (X).
+
+  THEN
+     Follow section 0x06 (bring it to life) and, if needed, 0x07.
 
 
                       Solder safe. Ventilate. Stay curious.
