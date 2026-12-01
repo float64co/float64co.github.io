@@ -10,6 +10,11 @@ export const WEAPONS = [
   { name: 'unarmed' },
   { name: 'Glock 17', damage: 25, magazine: 17, interval: 0.15, reload: 1.5, range: 60 },
   { name: 'BRN-180', auto: true, damage: 40, magazine: 30, interval: 0.1, reload: 2.2, range: 120 },
+  // damage is for each pellet; spread is how far from the middle they stray.
+  { name: 'Shotgun', pellets: 12, spread: 0.055, damage: 14, magazine: 8, interval: 0.55, reload: 1.8, range: 60 },
+  // What these two do when they go off is in ordnance.js.
+  { name: 'Rocket launcher', launches: 'rocket', magazine: 4, interval: 0.7, reload: 2.2, range: 200 },
+  { name: 'C4', launches: 'charge', magazine: Infinity, interval: 0.45, reload: 0, range: 40 },
 ];
 
 export function createArsenal() {

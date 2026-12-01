@@ -130,7 +130,29 @@ export function createPoles(physics, changed = () => {}, furniture) {
     };
   }
 
+  function fell(key, pole) {
+    unload(pole);
+    standing.delete(key);
+    const entry = {
+      kind: pole.kind, x: pole.x, z: pole.z, body: null,
+      position: { x: pole.x, y: 0, z: pole.z }, rotation: turned(pole.yaw),
+    };
+    release(entry);
+    down.set(key, entry);
+    changed(entry.x, entry.z, true);
+    return entry;
+  }
+
   return {
+    // An explosion: those standing within `radius` are blown over, away from it.
+    blast(point, radius, push) {
+      for (const [key, pole] of [...standing]) {
+        const away = Math.hypot(pole.x - point.x, pole.z - point.z);
+        if (away > radius || point.y > KINDS[pole.kind].height + radius) continue;
+        const entry = fell(key, pole);
+        entry.body?.setLinvel({ x: ((pole.x - point.x) / (away || 1)) * push, y: 2, z: ((pole.z - point.z) / (away || 1)) * push }, true);
+      }
+    },
     standing,
     down,
     // For the pedestrians.
@@ -170,16 +192,7 @@ export function createPoles(physics, changed = () => {}, furniture) {
             return overlaps(f, box, 0.15)
               || overlaps({ ...f, x: f.x + f.vx * dt * 2, z: f.z + f.vz * dt * 2 }, box, 0.15);
           });
-          if (!hit) continue;
-          unload(pole);
-          standing.delete(key);
-          const entry = {
-            kind: pole.kind, x: pole.x, z: pole.z, body: null,
-            position: { x: pole.x, y: 0, z: pole.z }, rotation: turned(pole.yaw),
-          };
-          release(entry);
-          down.set(key, entry);
-          changed(entry.x, entry.z, true);
+          if (hit) fell(key, pole);
         }
       }
 

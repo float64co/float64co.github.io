@@ -165,10 +165,12 @@ function shoot() {
   noticeUntil = performance.now() + 2000;
 }
 canvas.addEventListener('mousedown', (e) => {
+  if (e.button === 2 && canShoot() && combat.arsenal.weapon.launches === 'charge') combat.detonate();
   if (e.button !== 0 || !canShoot()) return;
   trigger = true;
   shoot();
 });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== canvas) return;
   // On foot it turns you; in a vehicle it swings the view round.
@@ -239,12 +241,13 @@ renderer.setAnimationLoop((now) => {
       suit: traffic.suit.on,
     }, STEP));
     perf.time('walls', () => world.update([garage.current, ...garage.parked.values(),
-      ...traffic.wrecks.map((w) => w.car), ...traffic.police.cars()].map((v) => v.body.translation())));
+      ...traffic.wrecks.map((w) => w.car), ...traffic.police.cars(), ...traffic.gang.cars()].map((v) => v.body.translation())));
     perf.time('traffic+police', () => traffic.update(garage, STEP));
     ending.step(STEP, { damage: traffic.takeDamage(), busted: traffic.takeBusted() });
     if (ending.active) trigger = false;
     // Once nobody is after you, you recover.
     if (!traffic.wanted.level && !traffic.gang.roused && !ending.active) player.hp = Math.min(PLAYER_HP, player.hp + 5 * STEP);
+    combat.step(garage, STEP);
     perf.time('physics', () => physics.step());
     pending -= STEP;
   }
@@ -257,6 +260,7 @@ renderer.setAnimationLoop((now) => {
   const armed = Boolean(combat.arsenal.weapon.magazine);
   combat.update(frame, walking(), chase.firstPerson);
   chase.update(vehicle, frame, armed, held('KeyC') === 1);
+  combat.ordnance.shake(camera);
   if (!canShoot()) trigger = false;
   else if (trigger && combat.arsenal.weapon.auto) shoot();
   crosshair.hidden = !(walking() && armed) || keys.has('KeyC');
@@ -279,7 +283,9 @@ renderer.setAnimationLoop((now) => {
   const altitude = height > 3 ? `   alt ${Math.round(height)} m` : '';
   const { weapon, ammo, reloading } = combat.arsenal;
   const { bottomless } = combat.arsenal;
-  const carried = !walking() ? '' : weapon.magazine
+  // C4 does not run out: what matters is how much of it is lying about.
+  const placed = weapon.launches === 'charge' ? `${combat.ordnance.charges.length} placed` : null;
+  const carried = !walking() ? '' : placed ? `   ${weapon.name} ${placed}` : weapon.magazine
     ? `   ${weapon.name} ${bottomless ? '∞' : reloading ? 'reloading' : `${ammo}/${weapon.magazine}`}`
     : '   unarmed';
   const { condition } = vehicle;
@@ -290,7 +296,7 @@ renderer.setAnimationLoop((now) => {
   hpCount.textContent = Math.ceil(player.hp);
   // Rounds left in the magazine, out of how many it holds.
   ammoCount.hidden = !(walking() && weapon.magazine && !walking().down && !ending.active);
-  ammoCount.textContent = ammoCount.hidden ? '' : bottomless ? '∞' : `${ammo} / ${weapon.magazine}`;
+  ammoCount.textContent = ammoCount.hidden ? '' : placed ?? (bottomless ? '∞' : `${ammo} / ${weapon.magazine}`);
   ammoCount.style.opacity = reloading ? 0.45 : 1; // dimmed while reloading
   // Heard from any vehicle that is not a burnt out shell, once the intro is over.
   radio.update(!stopped && !walking() && !vehicle.condition?.burnt && !(intro && !intro.done));
@@ -306,7 +312,7 @@ renderer.setAnimationLoop((now) => {
       : evading === null ? '' : `\nlosing them ${Math.ceil(evading)}s`;
   hud.hidden = !perf.isOn();
   hud.textContent = `${clock.label()}   HP ${Math.ceil(player.hp)}${traffic.suit.on ? '   VAPOUR SUIT' : ''}${carried}\n${vehicle.name}${carState}   ${Math.round(Math.abs(vehicle.speed()) * 2.236936)} mph${altitude}   ${map.label}\n`
-    + `${vehicle.help}\nF get in/out${vehicle.name === 'on foot' ? ' · V view · hold C look back · scroll weapon · click fire/punch · R reload' : ' · mouse look around · hold C look back · N next track · B station · M radio'} · \` console (var_vehicle=<name>)`
+    + `${vehicle.help}\nF get in/out${vehicle.name === 'on foot' ? ' · V view · hold C look back · scroll weapon · click fire/punch · right click detonate C4 · R reload' : ' · mouse look around · hold C look back · N next track · B station · M radio'} · \` console (var_vehicle=<name>)`
     + (traffic.squad.enabled ? `\nSquad${traffic.squad.suits ? ' (suited)' : ''}: ${traffic.squad.members.map((m) =>
       `${m.name} ${m.hp > 0 ? Math.ceil(m.hp) : 'down'}${m.reloading > 0 ? ' reloading' : ''}`).join(' · ')}` : '')
     + (traffic.gang.wanted.level ? `\nGang wanted ${'★'.repeat(traffic.gang.wanted.level)}` : '')

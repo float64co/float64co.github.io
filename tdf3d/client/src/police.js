@@ -85,11 +85,14 @@ export function kerbside(p) {
 export function chase(pose, player, others, top, memory, dt, roads = { waypoint, kerbside }) {
   const away = Math.hypot(player.x - pose.x, player.z - pose.z);
   const lead = Math.min(0.5, away / 60);
-  // Someone on foot away from any road is got to by parking at the nearest point
-  // of one; the officer walks from there.
-  const parkAt = player.footprint ? null : roads.kerbside(player);
-  const goal = parkAt ?? { x: player.x + player.vx * lead, z: player.z + player.vz * lead };
-  const target = away < 16 && !parkAt ? { ...goal, turn: null } : roads.waypoint(pose, goal);
+  // Someone on a green is driven to, across the grass.
+  const green = player.y > 4 ? null : roads.overGreen?.(pose, player);
+  // Someone on foot elsewhere away from any road is got to by parking at the
+  // nearest point of one; the officer walks from there.
+  const parkAt = green || player.footprint ? null : roads.kerbside(player);
+  const goal = parkAt ?? green?.entry ?? { x: player.x + player.vx * lead, z: player.z + player.vz * lead };
+  const target = green?.direct || (away < 16 && !parkAt && !green)
+    ? { ...goal, turn: null } : roads.waypoint(pose, goal);
   const tx = target.x - pose.x;
   const tz = target.z - pose.z;
   // Positive angle: the target is to the left.
@@ -152,6 +155,38 @@ export function soar(pose, target, blocked) {
     brake: climb > 0.7,    // Space: up
     descend: climb < -0.7, // Shift: down
   };
+}
+
+// Take off after someone in the air, and come down when they do. f: the car's
+// footprint; pose: for steering. wanted: whether quarry is still being chased,
+// and up: whether they are in the air. Returns true if the car is flying, and has
+// been driven for this step. The gang use this too.
+export function airChase(car, f, pose, quarry, wanted, up, physics, map, dt) {
+  if (wanted && up) car.setFlying(true);
+  if (!car.flying) return false;
+  const street = map.roads.nearest(f);
+  const road = street.distance;
+  let target = quarry;
+  if (!wanted || !up) {
+    // Land, on a road rather than a roof.
+    const beside = Math.hypot(quarry.x - f.x, quarry.z - f.z);
+    const here = { x: f.x, y: -5, z: f.z, vx: 0, vz: 0 }; // straight down
+    if (road >= 5) {
+      target = { x: street.x, y: f.y, z: street.z, vx: 0, vz: 0, stand: 1 };
+    } else if (beside < 8 && wanted) {
+      // Not on top of them: a little way along the road.
+      const way = (f.x - quarry.x) * street.hx + (f.z - quarry.z) * street.hz < 0 ? -1 : 1;
+      target = { x: f.x + street.hx * way * 12, y: f.y, z: f.z + street.hz * way * 12, vx: 0, vz: 0, stand: 1 };
+    } else target = beside < 30 || !wanted ? here : { ...quarry, y: f.y };
+    // Near enough the ground and clear of them: cut the engines.
+    if (road < 5 && f.y < 3 && (beside >= 6 || !wanted)) car.setFlying(false);
+  }
+  if (!car.flying) return false;
+  const ahead = physics.castRay(new RAPIER.Ray({ x: f.x + f.hx * 2.5, y: f.y, z: f.z + f.hz * 2.5 },
+    { x: f.hx, y: 0, z: f.hz }), 25, true,
+  RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
+  car.drive(soar({ ...pose, y: f.y }, target, Boolean(ahead)), dt);
+  return true;
 }
 
 // map: where this is being played (see maps/).
@@ -411,7 +446,9 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1, 
       if (officer.pulling >= PULL) {
         officer.pulling = 0;
         // Out of that side, and away from the vehicle.
-        pulled = { spot: beside(player.footprint, entry.side, 0.9), away: beside(player.footprint, entry.side, 1.9) };
+        // The gang are hauled out of theirs; the player is dumped on the road.
+        if (player.gang) player.eject();
+        else pulled = { spot: beside(player.footprint, entry.side, 0.9), away: beside(player.footprint, entry.side, 1.9) };
       }
       return 0;
     }
@@ -557,35 +594,10 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1, 
           && Math.hypot(eyes.x - quarry.x, car.flying ? f.y - quarry.y : 0, eyes.z - quarry.z) < SIGHT)
           result[hunting ? 'gangSeen' : 'seen'] = true;
 
-        // Take off after someone in the air, and come down when they do.
-        if (stars && up) car.setFlying(true);
-        if (car.flying) {
-          const street = map.roads.nearest(f);
-          const road = street.distance;
-          let target = quarry;
-          if (!stars || !up) {
-            // Land, on a road rather than a roof.
-            const beside = Math.hypot(quarry.x - f.x, quarry.z - f.z);
-            const here = { x: f.x, y: -5, z: f.z, vx: 0, vz: 0 }; // straight down
-            if (road >= 5) {
-              target = { x: street.x, y: f.y, z: street.z, vx: 0, vz: 0, stand: 1 };
-            } else if (beside < 8 && stars) {
-              // Not on top of them: a little way along the road.
-              const way = (f.x - quarry.x) * street.hx + (f.z - quarry.z) * street.hz < 0 ? -1 : 1;
-              target = { x: f.x + street.hx * way * 12, y: f.y, z: f.z + street.hz * way * 12, vx: 0, vz: 0, stand: 1 };
-            } else target = beside < 30 || !stars ? here : { ...quarry, y: f.y };
-            // Near enough the ground and clear of them: cut the engines.
-            if (road < 5 && f.y < 3 && (beside >= 6 || !stars)) car.setFlying(false);
-          }
-          if (car.flying) {
-            const ahead = physics.castRay(new RAPIER.Ray({ x: f.x + f.hx * 2.5, y: f.y, z: f.z + f.hz * 2.5 },
-              { x: f.hx, y: 0, z: f.hz }), 25, true,
-            RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
-            car.drive(soar({ ...pose, y: f.y }, target, Boolean(ahead)), dt);
-            if (stars && !officer) result.damage += gunnery(unit, f, quarry, arms, dt);
-            else stow(unit);
-            continue;
-          }
+        if (airChase(car, f, pose, quarry, stars, up, physics, map, dt)) {
+          if (stars && !officer) result.damage += gunnery(unit, f, quarry, arms, dt);
+          else stow(unit);
+          continue;
         }
 
         stow(unit); // nobody leans out of a car on the ground
@@ -664,6 +676,24 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1, 
       if (!found) return null;
       const { unit, distance, head, point } = found;
       return { hp: wound(unit, amount * (head ? OFFICER.headshot : 1), point, dir), distance };
+    },
+    // An explosion. reach(point) says what gets to there: { amount, dir, vx, vz }
+    // or null. Returns { hurt, killed }.
+    blast(reach) {
+      const result = { hurt: 0, killed: 0 };
+      const count = (hp) => result[hp ? 'hurt' : 'killed']++;
+      for (const officer of officers()) {
+        const hit = reach({ x: officer.x, y: 1 + officer.lift, z: officer.z });
+        if (hit) count(officer.hurt(hit.amount, hit.vx, hit.vz));
+      }
+      for (const unit of units) {
+        if (!unit.gunner) continue;
+        unit.car.mesh.updateWorldMatrix(true, true);
+        const at = unit.gunner.head.getWorldPosition(new THREE.Vector3());
+        const hit = reach(at);
+        if (hit) count(wound(unit, hit.amount, at, hit.dir));
+      }
+      return result;
     },
     // Everyone who has lately aimed at the player or laid hands on them:
     // { x, y, z, shooting, hurt(amount, dir) -> their HP }.

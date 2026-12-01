@@ -31,11 +31,14 @@ Press ` in game for the console (`help` lists commands). Settings are variables:
 
 The city is dressed as London (`client/src/streetscape.js`, `client/src/london.js`): brick and stone, slate roofs, double yellow lines, red phone and post boxes, black cabs, red double-deckers (too heavy to knock about, but they dent, burn and stop; F beside one takes it, G flies it) and a clock tower at `tp 90 -60`.
 
+### Weapons
+Scroll on foot: bare hands, Glock 17, BRN-180, shotgun, rocket launcher and C4. Rockets and C4 go off with a blast that hurts people (you too, unless suited), throws and wrecks cars and blows over street lights; walls shelter from it, and buildings are not damaged. Click to throw C4, which sticks to what it hits, up to eight at once; right click, with C4 out, sets it all off.
+
 ### Police
 One officer in five is a robot (white and blue, one eye, bars across the chest). At five stars some police cars are unmarked: plain black, with blue lights in the grille and windows.
 
 ### The gang
-Crews of three to five, dressed all in black, turn up on the pavement 45 to 60 m ahead of you (the first after 20 seconds, then 30 seconds after one is dealt with or left more than 120 m behind). If one spots you or your squad within 40 m they all open fire. Their shooting earns them a wanted level of their own (shown in the info box, with `var_perf=1`), and police are sent after them as well as, or instead of, you. Shooting them yourself is still a crime. `var_gang=0` turns them off.
+Crews of three to five, dressed all in black, turn up on the pavement 45 to 60 m ahead of you (the first after 20 seconds, then 30 seconds after one is dealt with or left more than 120 m behind). If one spots you or your squad within 40 m they all open fire. If you drive off, or get more than 35 m away, they take cars off the road (not yours or the police's), up to four to a car, and give chase, leaning out of the windows to shoot. They get out when you stop near them, and they keep after you for up to 180 m. If you take to the air their cars follow, and come down when you do. If you are on a green, they and the police drive across the grass to you. Their shooting earns them a wanted level of their own (shown in the info box, with `var_perf=1`), and police are sent after them as well as, or instead of, you. Shooting them yourself is still a crime. `var_gang=0` turns them off.
 
 ### Lighting
 A moving sun with warm mornings and evenings under a graded sky, film-like tone mapping, soft shadows under cars and people and at the foot of walls, and a glow around lamps, headlights, sirens and sparks. Each can be switched off from the console: `var_tonemap=0`, `var_sky=0`, `var_shading=0`, `var_glow=0`. Hold C to look behind you, in a vehicle or on foot (no firing while you do). In a vehicle the mouse swings the view round it (click to capture the pointer); C puts it back behind.

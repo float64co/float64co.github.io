@@ -1,6 +1,7 @@
 // The square city, as a "map": everything the game needs to know about the
 // streets it is played on. maps/london.js answers the same questions for London.
-import { generateCity, nearestSite, PITCH, SIZE, BLOCKS, SEED } from '../city.js';
+import { generateCity, nearestSite, block, PITCH, ROAD, SIZE, BLOCKS, SEED } from '../city.js';
+import { greenWays } from '../greens.js';
 import { buildWorld } from '../world.js';
 import { createTrafficSim } from '../traffic-sim.js';
 import { createAirTraffic } from '../air-traffic.js';
@@ -58,6 +59,18 @@ export const furniture = {
   most: (radius) => Math.ceil(Math.PI * (radius / PITCH + 2) ** 2) * 4,
 };
 
+// Parks take up a whole block, up to the road.
+const parks = new Map();
+function green(x, z) {
+  const i = Math.floor((x + SIZE / 2) / PITCH);
+  const j = Math.floor((z + SIZE / 2) / PITCH);
+  if (i < 0 || j < 0 || i >= BLOCKS || j >= BLOCKS) return false;
+  const key = i * BLOCKS + j;
+  if (!parks.has(key)) parks.set(key, block(i, j));
+  const b = parks.get(key);
+  return b.park && Math.abs(x - b.x) <= (PITCH - ROAD) / 2 && Math.abs(z - b.z) <= (PITCH - ROAD) / 2;
+}
+
 export const roads = {
   waypoint,
   kerbside,
@@ -79,6 +92,14 @@ export const roads = {
     return { x, y: 0.8, z, yaw };
   },
 };
+
+roads.green = green;
+roads.overGreen = greenWays({
+  green,
+  blocked: () => false, // a park block has no buildings, and there is no water
+  street: (x, z) => Math.min(Math.abs(x - line(x)), Math.abs(z - line(z))) <= ROAD / 2 + 0.5,
+  nearest: roads.nearest,
+});
 
 export const gridMap = () => ({
   name: 'city',

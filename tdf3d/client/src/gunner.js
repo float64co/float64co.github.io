@@ -32,6 +32,12 @@ export function createGunner(car, look = null, seat = 0.35, fixed = null, robot 
   head.position.set(0.06, 0.45, 0.1);
   body.add(head);
   if (police) head.add(custodianHelmet());
+  if (look?.hat !== undefined) {
+    const hat = new THREE.Mesh(new THREE.SphereGeometry(0.152, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      material(look.hat));
+    hat.position.y = 0.09;
+    head.add(hat);
+  }
   // The shoulder: everything under it points at the target.
   const arm = new THREE.Group();
   group.add(arm);

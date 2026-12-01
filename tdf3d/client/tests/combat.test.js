@@ -14,7 +14,7 @@ test('scrolling cycles weapons; ammo runs down and reloads itself', () => {
   const arsenal = createArsenal();
   assert.equal(arsenal.fire(), null, 'unarmed');
   const names = [1, 1, 1, -1].map((d) => { arsenal.cycle(d * 100); return arsenal.weapon.name; });
-  assert.deepEqual(names, ['Glock 17', 'BRN-180', 'unarmed', 'BRN-180']);
+  assert.deepEqual(names, ['Glock 17', 'BRN-180', 'Shotgun', 'BRN-180']);
   arsenal.cycle(-1);
   let fired = 0;
   for (let i = 0; i < 17 * 20; i++) {

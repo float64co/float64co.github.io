@@ -299,6 +299,11 @@ export function createOfficer(scene, physics, spot, as = {}) {
       gun.rotation.x = Math.PI / 2; // the barrel continues the line of the forearm
       figure.forearms[0].add(gun);
     },
+    // Inside a car, out of reach of bullets and not to be seen.
+    stow(inside) {
+      figure.group.visible = !inside;
+      target.setEnabled(!inside && as.solid !== false);
+    },
     // Bring what bullets hit up to date after being moved.
     settle() {
       target.setTranslation({ x: officer.x, y: 0.9, z: officer.z });

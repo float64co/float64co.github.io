@@ -12,6 +12,7 @@ import { buildSights, siteSpots } from '../london-sights.js';
 import { clearForLandmarks, landmarkFootprints } from '../london-landmarks.js';
 import { createAirTraffic } from '../air-traffic.js';
 import { SEED } from '../city.js';
+import { greenWays } from '../greens.js';
 
 const START = { x: -1380, z: -80 }; // by Trafalgar Square
 const LAMP_SPACING = 32;
@@ -133,6 +134,17 @@ function insideFinder(buildings) {
   return (x, z) => (cells.get(`${cell(x)},${cell(z)}`) ?? []).some((ring) => inRing(x, z, ring));
 }
 
+// Is a spot on the grass of a park?
+function greenFinder(parks) {
+  const boxed = parks.map((park) => ({
+    ...park,
+    low: [0, 1].map((k) => Math.min(...park.outer.map((p) => p[k]))),
+    high: [0, 1].map((k) => Math.max(...park.outer.map((p) => p[k]))),
+  }));
+  return (x, z) => boxed.some(({ outer, holes, low, high }) => x >= low[0] && x <= high[0] && z >= low[1] && z <= high[1]
+    && inRing(x, z, outer) && !holes.some((hole) => inRing(x, z, hole)));
+}
+
 // data: the parsed london/map.json.
 export function londonMap(data) {
   const city = readLondon(data);
@@ -147,6 +159,17 @@ export function londonMap(data) {
   const flying = londonAirCars(airRoutes(roads.edges));
   const sites = siteSpots(city);
   const furniture = placeFurniture(city, city.graph, network, signals, roads.edges);
+  const indoors = insideFinder(standing);
+  roads.green = greenFinder(city.parks);
+  roads.overGreen = greenWays({
+    green: roads.green,
+    blocked: (x, z) => indoors(x, z) || city.inWater(x, z),
+    street: (x, z) => {
+      const at = roads.nearest({ x, z });
+      return at.distance <= at.edge.width / 2 + 15; // and the open ground beside it
+    },
+    nearest: roads.nearest,
+  });
 
   return {
     name: 'london',
@@ -166,7 +189,7 @@ export function londonMap(data) {
     sim: (seed = SEED) => createLondonTrafficSim(network, { signals, walks }, seed),
     air: (scene, knock, overlaps) => createAirTraffic(scene, knock, overlaps, 700, flying),
     walls: wallFinder(standing),
-    indoors: insideFinder(standing),
+    indoors,
     verge: (x, z) => roads.nearest({ x, z }).edge.width / 2 + 1.3,
     replaced,
     // The nearest hospital or police station.

@@ -35,6 +35,7 @@ const FOOTPRINT = {
 };
 const WHEELS = [[-0.9, 1.4], [0.9, 1.4], [-0.9, -1.4], [0.9, -1.4]]; // across, along
 const DARK = 0x222222; // a light that has been knocked down
+const SELF = 0.4;      // share of an explosion's damage that the player takes
 
 export function createTraffic(scene, physics, seed, map = gridMap()) {
   const sim = map.sim(seed);
@@ -50,6 +51,9 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
   const squad = createSquad(scene, physics, seed, map.walls);
   const gang = createGang(scene, physics, seed, map);
 
+  // Real cars with somebody else in charge of them: the police's and the gang's.
+  const npcCars = () => [...police.cars(), ...gang.cars()];
+
   // The player's friends, after the police have had their turn.
   function companions(garage, dt) {
     const { current } = garage;
@@ -64,7 +68,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
     };
     const boxes = [
       ...[...garage.parked.values()].filter((o) => FOOTPRINT[o.name]).map((o) => wrecks.footprint(o.body, ...FOOTPRINT[o.name])),
-      ...[...police.cars(), ...wrecks.list.map((w) => w.car)].map((car) => wrecks.footprint(car.body)),
+      ...[...npcCars(), ...wrecks.list.map((w) => w.car)].map((car) => wrecks.footprint(car.body)),
       ...(player.footprint ? [player.footprint] : []),
     ].filter((box) => !(box.y > 3));
     // What could run them down: anything but what the player is driving.
@@ -73,7 +77,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
         x: car.x, z: car.z, hx: car.hx, hz: car.hz, halfL: car.half, halfW: 1.1,
         vx: car.hx * car.speed, vz: car.hz * car.speed,
       })),
-      ...[...police.cars(), ...wrecks.list.map((w) => w.car)].map((car) => wrecks.footprint(car.body)),
+      ...[...npcCars(), ...wrecks.list.map((w) => w.car)].map((car) => wrecks.footprint(car.body)),
     ];
     const mine = current.condition;
     const result = squad.update(player, [...police.attackers(), ...gang.attackers()], boxes, dt, {
@@ -118,11 +122,13 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
       ...[...garage.parked.values()].map((parked) => parked.body.translation()),
     ];
     const moving = (body, size) => wrecks.footprint(body, ...size);
+    const theirs = gang.cars().map((car) => wrecks.footprint(car.body));
     const parked = [...garage.parked.values()].filter((o) => FOOTPRINT[o.name])
       .map((o) => moving(o.body, FOOTPRINT[o.name]));
     const crashed = wrecks.list.map(({ car }) => wrecks.footprint(car.body));
-    const result = police.update(player, wanted.level, others, [...parked, ...crashed], dt, squad.targets(),
-      { level: gang.wanted.level, suspects: gang.suspects() });
+    const result = police.update(player, wanted.level, [...others, ...theirs],
+      [...parked, ...crashed, ...theirs], dt, squad.targets(),
+      { level: gang.wanted.level, suspects: gang.suspects(wrecks.footprint) });
     gangSeen = result.gangSeen;
     // The gang, who shoot at you, your friends, and the police sent for them.
     // Which way the player is heading, so that a crew can turn up ahead.
@@ -130,7 +136,8 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
     const heading = Math.hypot(v.x, v.z) > 3 ? Math.atan2(v.x, v.z)
       : Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y));
     const raid = gang.update({ ...player, yaw: heading }, squad.targets(), police.responders(),
-      [...parked, ...crashed], dt, gangSeen);
+      [...parked, ...crashed, ...police.cars().map((car) => wrecks.footprint(car.body))], dt, gangSeen,
+      { footprint: wrecks.footprint, candidates: carsForGang });
     if (!suit.on) damage += raid.damage;
     if (raid.damage && current.condition)
       shot(current.condition, { x: 1, y: 0.2, z: 0 }, { x: -1, y: 0, z: 0 }, raid.damage);
@@ -148,7 +155,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
     for (const shot of result.shots) sim.alarm(shot.x, shot.z, 40);
     // Running an officer over counts against you; anyone else's doing doesn't.
     if (player.footprint && police.strike([player.footprint], overlaps, dt)) wanted.report('hitOfficer');
-    police.strike(crashed, overlaps, dt);
+    police.strike([...crashed, ...theirs], overlaps, dt);
     wanted.update(dt, result.seen);
     // Dragged out of the vehicle and dumped on the road.
     if (result.pulled && garage.eject(result.pulled.spot)) {
@@ -158,6 +165,47 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
     // The police stay where they are: the arrest is there to be seen.
     if (result.busted) busted = true;
   }
+
+  // A car's driver, thrown out of the right-hand door, as traffic keeps left.
+  function ejectDriver(f, shade) {
+    const out = { x: -f.hz, z: f.hx };
+    sim.dropDriver({
+      x: f.x + out.x * 1.7, z: f.z + out.z * 1.7, hx: f.hx, hz: f.hz,
+      vx: out.x * 2.5, vz: out.z * 2.5, shade: (shade + 0.37) % 1,
+    });
+    syncRagdolls();
+  }
+  const spotFor = (f) => ({ x: f.x, y: 0.8, z: f.z, yaw: Math.atan2(f.hx, f.hz) });
+
+  // Cars off the road that can be taken, by the player or the gang:
+  // { footprint, take() }. take() removes it, leaves its driver on the road and
+  // returns { spot, colours, condition, kind }.
+  function civilianCars() {
+    const civilian = (footprint, shade, remove, condition, kind) => ({
+      footprint,
+      take() {
+        remove();
+        ejectDriver(footprint, shade);
+        return { spot: spotFor(footprint), colours: carColours(shade), police: false, condition, kind };
+      },
+    });
+    return [
+      ...sim.cars.filter((car) => !isBus(car)).map((car) => civilian(
+        { x: car.x, z: car.z, hx: car.hx, hz: car.hz, halfL: 2, halfW: 1, vx: car.hx * car.speed, vz: car.hz * car.speed },
+        car.shade,
+        () => {
+          wrecks.scarred.delete(car.id);
+          sim.takeCar(car);
+          syncBodies();
+        },
+        wrecks.scarred.get(car.id),
+      )),
+      ...wrecks.list.filter((entry) => entry.car.condition.hp > 0).map((entry) => civilian(
+        wrecks.footprint(entry.car.body), entry.shade, () => wrecks.remove(entry), entry.car.condition, entry.car.name)),
+    ];
+  }
+  // Not buses: only cars for them.
+  const carsForGang = () => civilianCars().filter((c) => c.footprint.halfL < 3);
 
   // One instanced mesh per part, so draw calls don't grow with the crowd.
   function instances(geometry, count, mat = new THREE.MeshLambertMaterial()) {
@@ -287,7 +335,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
       for (const car of sim.cars)
         if (near(car.x, car.z)) blobs.add(car.x, 0.03, car.z, 2.9, car.half * 2 + 1.1, car.hx, car.hz);
       const own = driver ? [driver.current, ...driver.parked.values()] : [];
-      const vehicles = [...own.filter((v) => FOOTPRINT[v.name]), ...police.cars(), ...wrecks.list.map((w) => w.car)];
+      const vehicles = [...own.filter((v) => FOOTPRINT[v.name]), ...npcCars(), ...wrecks.list.map((w) => w.car)];
       for (const vehicle of vehicles) {
         const f = wrecks.footprint(vehicle.body);
         const height = f.y - (vehicle.name === 'bus' ? 2.2 : 0.8);
@@ -332,6 +380,10 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
       }
     };
     for (const car of sim.cars) if (!isBus(car) && near(car.x, car.z)) lampsOf(car.x, 0.8, car.z, car.hx, car.hz);
+    for (const car of gang.cars()) {
+      const f = wrecks.footprint(car.body);
+      if (near(f.x, f.z) && car.condition.hp > 0) lampsOf(f.x, f.y, f.z, f.hx, f.hz);
+    }
     for (const car of air.cars) if (near(car.x, car.z, 400)) lampsOf(car.x, car.y + 0.05, car.z, car.hx, car.hz);
     const current = driver?.current;
     const mount = MOUNTS[current?.name];
@@ -431,7 +483,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
 
   function updatePoles(garage, focus, dt) {
     const bodies = [
-      ...police.cars().map((car) => [car.body, FOOTPRINT.car]),
+      ...npcCars().map((car) => [car.body, FOOTPRINT.car]),
       ...[garage.current, ...garage.parked.values()].map((v) => [v.body, FOOTPRINT[v.name]]),
       ...wrecks.list.map(({ car }) => [car.body, FOOTPRINT.car]),
     ];
@@ -455,7 +507,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
         x: car.x, z: car.z, hx: car.hx, hz: car.hz, halfL: car.half, halfW: 1.1,
         vx: car.hx * car.speed, vz: car.hz * car.speed,
       })),
-      ...[...police.cars(), ...wrecks.list.map((w) => w.car)].map((car) => wrecks.footprint(car.body)),
+      ...[...npcCars(), ...wrecks.list.map((w) => w.car)].map((car) => wrecks.footprint(car.body)),
       ...[...garage.parked.values()].filter((v) => FOOTPRINT[v.name])
         .map((v) => wrecks.footprint(v.body, ...FOOTPRINT[v.name])),
     ];
@@ -467,7 +519,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
   // Every car there is a physics body for.
   const solidCars = (garage) => [
     ...[garage.current, ...garage.parked.values()].filter((v) => v.condition),
-    ...police.cars(),
+    ...npcCars(),
     ...wrecks.list.map((entry) => entry.car),
   ];
 
@@ -584,7 +636,8 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
       undefined, SHOT_GROUPS, undefined, ignore);
     const upTo = solid ? solid.timeOfImpact : reach;
     const standing = sim.raycast(from, dir, upTo)?.distance ?? upTo;
-    const near = police.sightGunner(from, dir, standing) ?? standing;
+    const leaning = police.sightGunner(from, dir, standing) ?? standing;
+    const near = gang.sightGunner(from, dir, leaning) ?? leaning;
     return air.raycast(from, dir, near)?.distance ?? near;
   }
 
@@ -678,6 +731,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
     const parked = driver ? [...driver.parked.values()] : [];
     for (const car of parked) consider(wrecks.footprint(car.body, ...FOOTPRINT[car.name]), (side) => strike(car, side));
     for (const car of police.cars()) consider(wrecks.footprint(car.body), (side) => strike(car, side, 'ram'));
+    for (const car of gang.cars()) consider(wrecks.footprint(car.body), (side) => strike(car, side, 'punch'));
     for (const { car } of wrecks.list) consider(wrecks.footprint(car.body), (side) => strike(car, side));
     // A bus is too heavy to throw, but a blow from the suit stoves its side in.
     for (const npc of sim.cars.filter(isBus)) {
@@ -707,6 +761,11 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
     if (gunner) {
       wanted.report('shootPolice');
       return gunner;
+    }
+    const outlaw = gang.shootGunner(from, dir, reach, amount);
+    if (outlaw) {
+      wanted.report(outlaw.hp ? 'hurt' : 'kill');
+      return outlaw;
     }
     // A flying car in the way is brought down.
     const flier = air.raycast(from, dir, reach);
@@ -750,9 +809,117 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
     return null;
   }
 
+  // Several hits at once count as one of each crime they amount to.
+  function volley(work) {
+    const { report } = wanted;
+    const crimes = new Set();
+    wanted.report = (crime) => crimes.add(crime);
+    try {
+      work();
+    } finally {
+      wanted.report = report;
+    }
+    for (const crime of crimes) wanted.report(crime);
+  }
+
+  // Something goes off at `point`: { radius, damage, push }. Damage and the
+  // shove fall away with distance, and walls shelter from both.
+  function explode(garage, point, { radius, damage: most, push }) {
+    // What gets to `at`: { amount, dir, vx, vz }, or null.
+    function reach(at, size = 0) {
+      const dir = new THREE.Vector3(at.x - point.x, at.y - point.y, at.z - point.z);
+      const far = dir.length();
+      const gap = Math.max(0, far - size);
+      if (gap >= radius) return null;
+      if (far > 1e-6) dir.divideScalar(far);
+      else dir.set(0, 1, 0);
+      if (far > size + 0.3 && physics.castRay(new RAPIER.Ray(point, dir), far - size, true,
+        RAPIER.QueryFilterFlags.ONLY_FIXED | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS)) return null;
+      const strength = 1 - gap / radius;
+      return { amount: most * strength, strength, dir, vx: dir.x * push * strength, vz: dir.z * push * strength };
+    }
+    // A car's shove, dents and damage. `condition` may be missing.
+    function batter(car, hit) {
+      const { body } = car;
+      const share = Math.min(1, 1200 / body.mass()) * hit.strength * push;
+      const v = body.linvel();
+      const flung = { x: v.x + hit.dir.x * share, y: v.y + (hit.dir.y * 0.5 + 0.5) * share, z: v.z + hit.dir.z * share };
+      body.setLinvel(flung, true);
+      body.setAngvel({ x: hit.dir.z * share * 0.15, y: (Math.random() - 0.5) * share * 0.1, z: -hit.dir.x * share * 0.15 }, true);
+      // The damage is done here, not again as a collision.
+      car.lastVelocity = { x: flung.x, z: flung.z };
+      if (car.condition) dentIn(car.condition, new THREE.Quaternion().copy(body.rotation()), hit);
+    }
+    function dentIn(condition, facing, hit) {
+      const dir = hit.dir.clone().applyQuaternion(facing.invert());
+      shot(condition, { x: -dir.x * 2, y: 0.2, z: -dir.z * 2 }, dir, hit.amount);
+    }
+
+    sim.alarm(point.x, point.z, 60);
+    volley(() => {
+      const crimes = (result, hurt, killed) => {
+        if (result.hurt) wanted.report(hurt);
+        if (result.killed) wanted.report(killed);
+      };
+      for (const ped of [...sim.peds]) {
+        const hit = reach({ x: ped.x, y: 1, z: ped.z });
+        if (hit) wanted.report(sim.damage(ped, hit.amount, { vx: hit.vx, vz: hit.vz }) ? 'hurt' : 'kill');
+      }
+      for (const doll of ragdolls.values()) {
+        for (const body of [doll.torso, ...doll.arms, ...doll.forearms, ...doll.legs, ...doll.shins]) {
+          const hit = reach(body.translation());
+          if (hit) body.applyImpulse({ x: hit.vx * 2, y: hit.strength * 12, z: hit.vz * 2 }, true);
+        }
+      }
+      crimes(gang.blast(reach), 'hurt', 'kill');
+      crimes(police.blast(reach), 'shootPolice', 'shootPolice');
+      for (const friend of squad.targets()) {
+        const hit = reach(friend);
+        if (hit) friend.hurt(hit.amount);
+      }
+
+      // Cars still on rails are knocked out of the traffic first.
+      for (const npc of [...sim.cars]) {
+        const hit = reach({ x: npc.x, y: 0.8, z: npc.z }, 1.5);
+        if (!hit) continue;
+        wanted.report('punch');
+        if (isBus(npc)) dentIn(damageOf(npc), busFacing(npc), hit);
+        else wrecks.wreck(npc, 1 / 60);
+      }
+      syncBodies();
+      for (const flier of [...air.cars]) {
+        if (!reach(flier, 1.5)) continue;
+        air.drop(flier);
+        wanted.report('punch');
+      }
+      const { current } = garage;
+      const parked = [...garage.parked.values()];
+      const theirs = police.cars();
+      for (const car of [...(current.name === 'on foot' ? [] : [current]), ...parked, ...npcCars(),
+        ...wrecks.list.map((w) => w.car)]) {
+        const at = car.body.translation();
+        const hit = reach(at, 1.5);
+        if (!hit) continue;
+        if (theirs.includes(car)) wanted.report('shootPolice');
+        batter(car, hit);
+      }
+      poles.blast(point, radius, push);
+
+      // The player: thrown if on foot, and hurt unless suited.
+      if (current.name !== 'on foot') return;
+      const hit = reach(current.body.translation());
+      if (!hit) return;
+      if (!suit.on) damage += hit.amount * SELF;
+      if (hit.strength > 0.2 && !current.down) current.knock(hit.vx, hit.vz);
+    });
+  }
+
   return {
     sim,
     shoot,
+    explode,
+    volley,
+    report: (crime) => wanted.report(crime),
     buses: { body: buses, windows: busWindows },
     sight,
     inReach,
@@ -761,6 +928,8 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
     gang,
     ragdolls,
     wrecks: wrecks.list,
+    // Leave a car standing with nobody in it: for tests.
+    addWreck: wrecks.addFalling,
     poles,
     lamps: lamplight,
     bodies: crowd.bodies, // the instanced parts of everyone on foot
@@ -770,26 +939,6 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
     // from the world, leaves its driver on the road, and returns what is needed to
     // put the player in it: { spot, colours, police }.
     carsToTake() {
-      const paint = carColours;
-      const spotFor = (f) => ({ x: f.x, y: 0.8, z: f.z, yaw: Math.atan2(f.hx, f.hz) });
-      // The driver comes out of the right-hand door, as traffic keeps left.
-      const eject = (f, shade) => {
-        const out = { x: -f.hz, z: f.hx };
-        sim.dropDriver({
-          x: f.x + out.x * 1.7, z: f.z + out.z * 1.7, hx: f.hx, hz: f.hz,
-          vx: out.x * 2.5, vz: out.z * 2.5, shade: (shade + 0.37) % 1,
-        });
-        syncRagdolls();
-      };
-      const civilian = (footprint, shade, remove, condition, kind) => ({
-        footprint,
-        take() {
-          remove();
-          eject(footprint, shade);
-          wanted.report('jack');
-          return { spot: spotFor(footprint), colours: paint(shade), police: false, condition, kind };
-        },
-      });
       return [
         ...sim.cars.filter(isBus).map((npc) => {
           const footprint = {
@@ -803,24 +952,33 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
               hurtBuses.delete(npc.id);
               sim.takeCar(npc);
               syncBodies();
-              eject(footprint, npc.shade);
+              ejectDriver(footprint, npc.shade);
               wanted.report('jack');
               return { spot: spotFor(footprint), police: false, condition, kind: 'bus' };
             },
           };
         }).filter((_, n) => !(hurtBuses.get(sim.cars.filter(isBus)[n].id)?.hp <= 0)),
-        ...sim.cars.filter((car) => !isBus(car)).map((car) => civilian(
-          { x: car.x, z: car.z, hx: car.hx, hz: car.hz, halfL: 2, halfW: 1, vx: car.hx * car.speed, vz: car.hz * car.speed },
-          car.shade,
-          () => {
-            wrecks.scarred.delete(car.id);
-            sim.takeCar(car);
-            syncBodies();
+        ...civilianCars().map(({ footprint, take }) => ({
+          footprint,
+          take() {
+            const taken = take();
+            wanted.report('jack');
+            return taken;
           },
-          wrecks.scarred.get(car.id),
-        )),
-        ...wrecks.list.filter((entry) => entry.car.condition.hp > 0).map((entry) => civilian(
-          wrecks.footprint(entry.car.body), entry.shade, () => wrecks.remove(entry), entry.car.condition, entry.car.name)),
+        })),
+        // One the gang are using: they are thrown out of it.
+        ...gang.rides.filter(({ car }) => car.condition.hp > 0 && car.body.translation().y < 3).map(({ car }) => {
+          const footprint = wrecks.footprint(car.body);
+          return {
+            footprint,
+            take() {
+              const { condition } = car;
+              const colours = car.colours;
+              gang.surrender(car);
+              return { spot: spotFor(footprint), colours, police: false, condition };
+            },
+          };
+        }),
         ...police.units.map((unit) => {
           const footprint = wrecks.footprint(unit.car.body);
           return {
@@ -885,7 +1043,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
       for (const o of [...police.officers(), ...squad.afoot(), ...gang.afoot()]) if (!o.down) obstacles.push({ x: o.x, z: o.z, r: 0.4, speed: 0 });
       // Police and crashed cars are in the way too, and can knock people over.
       // Not ones overhead.
-      for (const car of [...police.cars(), ...wrecks.list.map((w) => w.car)].filter((c) => c.body.translation().y < 4)) {
+      for (const car of [...npcCars(), ...wrecks.list.map((w) => w.car)].filter((c) => c.body.translation().y < 4)) {
         const f = wrecks.footprint(car.body);
         obstacles.push({ ...f, r: RADIUS.car, speed: Math.hypot(f.vx, f.vz), vehicle: true });
       }
@@ -901,7 +1059,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
       strikePlayer(garage, dt);
       patrol(garage, dt);
       companions(garage, dt);
-      const up = [garage.current.body, ...police.cars().map((car) => car.body)]
+      const up = [garage.current.body, ...npcCars().map((car) => car.body)]
         .map((body) => wrecks.footprint(body));
       air.update(sim.time, p, sim.radius, up, dt, sim.enabled.cars);
       damageCars(garage, dt);
@@ -909,7 +1067,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
       const strikers = [garage.current, ...garage.parked.values()]
         .filter((v) => FOOTPRINT[v.name])
         .map((v) => wrecks.footprint(v.body, ...FOOTPRINT[v.name]))
-        .concat(police.cars().map((car) => wrecks.footprint(car.body)));
+        .concat(npcCars().map((car) => wrecks.footprint(car.body)));
       // A recovering driver also gives way to people.
       const people = [...sim.peds.filter((ped) => ped.onRoad), ...sim.fallen]
         .map((o) => ({ x: o.x, z: o.z, r: 0.5 }));
@@ -926,6 +1084,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
       sim.clearNear(spot);
       wrecks.clearNear(spot);
       police.clearNear(spot);
+      gang.clearNear(spot);
       squad.regroup();
       syncBodies();
       syncRagdolls();

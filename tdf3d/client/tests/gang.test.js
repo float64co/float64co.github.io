@@ -216,3 +216,110 @@ test('a player driving about meets one crew after another', () => {
   assert.ok(seen.size > 12, `${seen.size} members in four minutes`);
   assert.ok(gang.members.length <= GANG.size[1] * 2);
 });
+
+// A crew roused beside an empty road with one crashed car standing on it.
+function getaway() {
+  const g = game();
+  const crew = g.ambush(3, 12);
+  g.traffic.suit.on = true;
+  g.traffic.police.settings.enabled = false;
+  assert.ok(g.run(5, () => g.traffic.gang.roused), 'not roused');
+  const [first] = crew;
+  const road = grid.roadSpot(first.actor.x, first.actor.z);
+  const spot = { x: first.actor.x + Math.sin(road.yaw) * 6, y: 0.8, z: first.actor.z + Math.cos(road.yaw) * 6 };
+  // Parked: a car of the garage's would be the player's own, so a wreck.
+  g.traffic.addWreck({ ...spot, hx: Math.sin(road.yaw), hz: Math.cos(road.yaw), speed: 0, shade: 0.5 });
+  // The player, a long way off.
+  const p = g.here();
+  const far = { x: p.x - Math.sin(road.yaw) * 60, y: p.y, z: p.z - Math.cos(road.yaw) * 60 };
+  g.garage.current.body.setTranslation(far, true);
+  return { ...g, crew };
+}
+
+test('they take a nearby car, chase in it and get out again', () => {
+  const { traffic, run, here, crew, taken } = getaway();
+  assert.ok(run(15, () => crew.every((m) => m.ride)), 'did not all get in');
+  assert.equal(traffic.gang.cars().length, 1);
+  assert.equal(traffic.wrecks.length, 0, 'the car is still in the traffic too');
+  assert.ok(crew.every((m) => !m.actor.figure.visible || !traffic.gang.members.includes(m)));
+  assert.equal(traffic.gang.afoot().length, 0);
+  const [car] = traffic.gang.cars();
+  const away = () => gap(car.body.translation(), here());
+  const from = away();
+  assert.ok(run(20, () => away() < 25), `no nearer than ${away()} m, from ${from}`);
+  assert.ok(run(20, () => crew.every((m) => !m.ride)), 'stayed in the car');
+  assert.ok(crew.every((m) => gap(m.actor, car.body.translation()) < 25));
+  assert.ok(taken.damage >= 0);
+});
+
+test('those leaning out can be shot, and a burning car is abandoned', () => {
+  const { traffic, run, crew } = getaway();
+  assert.ok(run(15, () => crew.every((m) => m.ride)));
+  assert.ok(run(30, () => crew.some((m) => m.gunner)), 'nobody leaned out');
+  const member = crew.find((m) => m.gunner);
+  traffic.gang.rides[0].car.sync();
+  traffic.gang.rides[0].car.mesh.updateWorldMatrix(true, true);
+  const head = member.gunner.head.getWorldPosition(new THREE.Vector3());
+  const from = { x: head.x, y: head.y + 5, z: head.z };
+  const hit = traffic.shoot(from, { x: 0, y: -1, z: 0 }, 20, null, 1000);
+  assert.equal(hit?.hp, 0);
+  assert.ok(member.actor.dead && !member.ride && !member.gunner);
+  traffic.gang.rides[0].car.condition.hp = 0;
+  run(0.2);
+  assert.ok(crew.every((m) => !m.ride && !m.gunner));
+});
+
+test('you can take their car, and starting over clears it away', () => {
+  const { traffic, run, crew } = getaway();
+  assert.ok(run(15, () => crew.every((m) => m.ride)));
+  const theirs = traffic.carsToTake().at(-1);
+  const [car] = traffic.gang.cars();
+  assert.ok(gap(theirs.footprint, car.body.translation()) < 0.1);
+  assert.ok(theirs.take().spot);
+  assert.equal(traffic.gang.cars().length, 0);
+  assert.ok(crew.every((m) => !m.ride));
+  assert.ok(run(10, () => traffic.gang.cars().length === 0));
+  traffic.standDown();
+  assert.equal(traffic.gang.cars().length, 0);
+});
+
+test('they fly after you, shoot from the air and come down when you do', () => {
+  const { traffic, garage, run, crew, here } = getaway();
+  assert.ok(run(15, () => crew.every((m) => m.ride)));
+  const [car] = traffic.gang.cars();
+  // Up in a car of your own, hovering 40 m over where they started.
+  garage.toggle();
+  garage.switch('car');
+  const mine = garage.current;
+  mine.setFlying(true);
+  const at = { x: car.body.translation().x, y: 40, z: car.body.translation().z + 40 };
+  let shot = false;
+  const hover = () => {
+    mine.body.setTranslation(at, true);
+    mine.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    shot ||= crew.some((m) => m.gunner);
+    return false;
+  };
+  run(20, hover);
+  assert.ok(car.flying, 'did not take off');
+  assert.ok(car.body.translation().y > 25, `only ${car.body.translation().y} m up`);
+  assert.ok(gap(car.body.translation(), here()) < 40, 'did not follow');
+  assert.ok(shot, 'nobody leaned out');
+  // Down you go.
+  at.y = 1;
+  mine.setFlying(false);
+  assert.ok(run(30, () => (hover(), !car.flying && car.body.translation().y < 2)), 'stayed up');
+});
+
+test('shot at a window in mid-air, they fall from there', () => {
+  const { traffic, run, crew } = getaway();
+  assert.ok(run(15, () => crew.every((m) => m.ride)));
+  const [car] = traffic.gang.cars();
+  car.setFlying(true);
+  car.body.setTranslation({ ...car.body.translation(), y: 30 }, true);
+  const [member] = crew;
+  traffic.gang.suspects()[0].hurt(1000, { x: 1, z: 0 });
+  traffic.gang.draw();
+  assert.ok(member.actor.dead && !member.ride);
+  assert.ok(member.actor.altitude > 25, `from ${member.actor.altitude} m`);
+});
