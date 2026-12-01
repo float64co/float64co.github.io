@@ -37,7 +37,8 @@ test('the game starts in London, with police, squad and the map credit', async (
       },
       createElement: element,
       body: { append() {} },
-      pointerLockElement: null,
+      addEventListener() {},
+      pointerLockElement: canvas, // captured, so not paused
       exitPointerLock() {},
     },
     testRenderer: {

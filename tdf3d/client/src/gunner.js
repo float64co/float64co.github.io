@@ -72,7 +72,8 @@ export function createGunner(car, look = null, seat = 0.35, fixed = null, robot 
       }
       return best;
     },
-    // Lean out on the side facing `target` (world) and point `name` at it.
+    // Lean out on the side facing `target` (world), turn the head to it and point
+    // `name` at it.
     // Returns where the end of the barrel then is.
     aim(target, name) {
       if (name !== weapon) {
@@ -94,6 +95,8 @@ export function createGunner(car, look = null, seat = 0.35, fixed = null, robot 
       group.updateWorldMatrix(true, true);
       arm.lookAt(aimAt);
       arm.updateWorldMatrix(true, true);
+      head.lookAt(aimAt); // watching where they shoot
+      head.updateWorldMatrix(false, true);
       return gun.localToWorld(gun.userData.muzzle.clone());
     },
     remove() {

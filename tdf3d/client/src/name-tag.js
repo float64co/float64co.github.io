@@ -1,14 +1,21 @@
-// A name floating over someone's head: white on nothing, always facing the camera.
+// A name floating over someone's head, always facing the camera: white on
+// nothing, turning to red as they are hurt.
 import * as THREE from 'three';
 
 const SIZE = { width: 512, height: 96 };
 export const TAG_HEIGHT = 0.18; // metres tall in the world
 
+// health: 1 unhurt (white) to 0 (red).
+export function tintNameTag(tag, health) {
+  const rest = Math.max(0, Math.min(1, health));
+  tag.material.color.setRGB(1, rest, rest, THREE.SRGBColorSpace);
+}
+
 // Where there is no canvas to write on, the tag is there but blank.
 export function createNameTag(name, canvas = globalThis.document?.createElement('canvas')) {
   const context = canvas?.getContext?.('2d');
   // Never hidden: it can be read through walls.
-  const material = new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false });
+  const material = new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false, toneMapped: false });
   if (context) {
     Object.assign(canvas, SIZE);
     context.font = 'bold 56px sans-serif';

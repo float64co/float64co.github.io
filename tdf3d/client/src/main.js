@@ -8,6 +8,7 @@ import { createCommands } from './commands.js';
 import { createVariables } from './variables.js';
 import { createFps } from './fps.js';
 import { createPerf } from './perf.js';
+import { createPerfChart } from './perf-chart.js';
 import { createTraffic } from './traffic.js';
 import { createCamera } from './camera.js';
 import { createCombat } from './combat.js';
@@ -27,6 +28,7 @@ const STEP = 1 / 60;
 const hud = document.getElementById('hud');
 const wantedStars = document.getElementById('wanted');
 const ammoCount = document.getElementById('ammo');
+const hpCount = document.getElementById('hp');
 const radioPanel = document.getElementById('radio');
 const radioStation = document.getElementById('radio-station');
 const radioTrack = document.getElementById('radio-track');
@@ -83,7 +85,8 @@ const fps = createFps(document.getElementById('fps'));
 const radio = createRadio(globalThis.Audio ? new Audio()
   : { paused: true, play() {}, pause() {}, addEventListener() {} });
 fetch('music/tracks.json').then((reply) => reply.json()).then((list) => radio.load(list)).catch(() => {});
-const perf = createPerf(document.getElementById('perf'), renderer);
+const perf = createPerf(document.getElementById('perf'), renderer, undefined,
+  createPerfChart(document.getElementById('perf-chart')));
 // How sharp to draw: 1 is the usual, lower is quicker for the graphics card.
 const USUAL = Math.min(devicePixelRatio, 2);
 let sharpness = 1;
@@ -113,6 +116,12 @@ const canvas = renderer.domElement;
 // Browsers refuse for a moment after Esc; another click will do it.
 const captureMouse = () => canvas.requestPointerLock()?.catch(() => {});
 let borrowed = false; // the console took the pointer and should give it back
+// Without the mouse the game is paused, behind a menu. The console is the
+// exception: opened during play, the world carries on behind it.
+const menu = document.getElementById('menu');
+// The map's data must be credited, and the info box is usually hidden.
+document.getElementById('credit').textContent = map.credit ?? '';
+const paused = () => document.pointerLockElement !== canvas && !(borrowed && devConsole.isOpen());
 const devConsole = createConsole(
   createCommands({ garage, half: map.half }), createVariables({ garage, view, fps, traffic, clock, perf, resolution, radio, lighting }), (open) => {
   keys.clear();
@@ -121,12 +130,14 @@ const devConsole = createConsole(
     if (borrowed) document.exitPointerLock();
   } else if (borrowed) captureMouse();
   });
-canvas.addEventListener('click', () => {
-  if (!devConsole.isOpen() && !document.pointerLockElement) captureMouse();
-});
+for (const target of [canvas, menu]) {
+  target.addEventListener('click', () => {
+    if (!devConsole.isOpen() && !document.pointerLockElement) captureMouse();
+  });
+}
 // Scroll to change weapon, on foot. Trackpads send bursts, so limit the rate.
 addEventListener('wheel', (e) => {
-  if (devConsole.isOpen() || !walking() || !e.deltaY) return;
+  if (paused() || devConsole.isOpen() || !walking() || !e.deltaY) return;
   if (performance.now() - scrolled < 150) return;
   scrolled = performance.now();
   combat.arsenal.cycle(e.deltaY);
@@ -138,7 +149,11 @@ let trigger = false;
 const release = () => { trigger = false; };
 addEventListener('mouseup', (e) => { if (e.button === 0) release(); });
 addEventListener('blur', release);
-addEventListener('pointerlockchange', release);
+// On the document: that is where the browser sends it.
+document.addEventListener('pointerlockchange', () => {
+  release();
+  if (document.pointerLockElement !== canvas) keys.clear();
+});
 // Not while looking over your shoulder: shots go where you were facing.
 const canShoot = () => document.pointerLockElement === canvas && walking() && !walking().down
   && !keys.has('KeyC') && !ending.active && !devConsole.isOpen();
@@ -161,7 +176,7 @@ addEventListener('mousemove', (e) => {
   else chase.orbit(e.movementX, e.movementY);
 });
 addEventListener('keydown', (e) => {
-  if (devConsole.isOpen() || e.code === 'Backquote') return;
+  if (paused() || devConsole.isOpen() || e.code === 'Backquote') return;
   keys.add(e.code);
   if (e.code === 'KeyR' && !e.repeat && walking() && !walking().down && !ending.active) combat.arsenal.reload();
   if (e.code === 'KeyV' && !e.repeat) chase.toggle(garage.current);
@@ -199,6 +214,13 @@ renderer.setAnimationLoop((now) => {
     if (warmed && !intro.revealing) return;
     warmed = true;
     frame = 0; // the world waits until the intro is over
+  }
+  const stopped = paused();
+  // Not over the intro, or over the console.
+  menu.hidden = !stopped || devConsole.isOpen() || Boolean(intro && !intro.done);
+  if (stopped) {
+    frame = 0;
+    pending = 0;
   }
   pending += frame;
   // Fixed timestep: driving behaves the same at any frame rate.
@@ -264,12 +286,14 @@ renderer.setAnimationLoop((now) => {
   const carState = !condition ? '' : condition.burnt ? ' BURNT OUT' : condition.hp <= 0 ? ' ON FIRE, get out!'
     : ` ${Math.ceil(condition.hp)}%`;
   const { level, evading } = traffic.wanted;
+  hpCount.hidden = false;
+  hpCount.textContent = Math.ceil(player.hp);
   // Rounds left in the magazine, out of how many it holds.
   ammoCount.hidden = !(walking() && weapon.magazine && !walking().down && !ending.active);
   ammoCount.textContent = ammoCount.hidden ? '' : bottomless ? '∞' : `${ammo} / ${weapon.magazine}`;
   ammoCount.style.opacity = reloading ? 0.45 : 1; // dimmed while reloading
   // Heard from any vehicle that is not a burnt out shell, once the intro is over.
-  radio.update(!walking() && !vehicle.condition?.burnt && !(intro && !intro.done));
+  radio.update(!stopped && !walking() && !vehicle.condition?.burnt && !(intro && !intro.done));
   const { title } = radio;
   radioPanel.hidden = !title;
   radioStation.textContent = title ? radio.station : '';
@@ -280,6 +304,7 @@ renderer.setAnimationLoop((now) => {
     : traffic.police.arrest ? `\nbeing arrested ${Math.round(traffic.police.arrest * 100)}%`
     : traffic.police.pulling ? `\nbeing pulled out ${Math.round(traffic.police.pulling * 100)}%`
       : evading === null ? '' : `\nlosing them ${Math.ceil(evading)}s`;
+  hud.hidden = !perf.isOn();
   hud.textContent = `${clock.label()}   HP ${Math.ceil(player.hp)}${traffic.suit.on ? '   VAPOUR SUIT' : ''}${carried}\n${vehicle.name}${carState}   ${Math.round(Math.abs(vehicle.speed()) * 2.236936)} mph${altitude}   ${map.label}\n`
     + `${vehicle.help}\nF get in/out${vehicle.name === 'on foot' ? ' · V view · hold C look back · scroll weapon · click fire/punch · R reload' : ' · mouse look around · hold C look back · N next track · B station · M radio'} · \` console (var_vehicle=<name>)`
     + (traffic.squad.enabled ? `\nSquad${traffic.squad.suits ? ' (suited)' : ''}: ${traffic.squad.members.map((m) =>

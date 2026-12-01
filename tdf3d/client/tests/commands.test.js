@@ -18,23 +18,31 @@ function setup() {
   const traffic = createTraffic(scene, physics);
   let distance = 1600;
   let shown = false;
+  let measuring = 0;
   const view = { get: () => distance, set: (n) => { distance = n; } };
   const fps = { isOn: () => shown, toggle: () => { shown = !shown; } };
   const variables = createVariables({
     garage, view, fps, traffic, clock: createClock(),
-    perf: { isOn: () => false, set() {} }, radio: { on: true, volume: 0.6, folder: null, stations: [] }, resolution: { get: () => 1, set() {} },
+    perf: { isOn: () => measuring > 0, level: () => measuring, set: (n) => { measuring = n; } }, radio: { on: true, volume: 0.6, folder: null, stations: [] }, resolution: { get: () => 1, set() {} },
     lighting: { tonemap: true, sky: true, shading: true, glow: true },
   });
   const commands = createCommands({ garage });
-  return { garage, traffic, variables, say: (line) => run(commands, variables, line) };
+  return { garage, traffic, variables, fps, say: (line) => run(commands, variables, line) };
 }
 
 test('variables show and change settings', () => {
-  const { say, garage, traffic } = setup();
+  const { say, garage, traffic, fps } = setup();
   assert.equal(say('var_peds'), 'var_peds = 1');
   assert.equal(say('var_peds=0'), 'var_peds = 0');
   assert.equal(traffic.isOn('peds'), false);
-  assert.equal(say('var_fps = 1'), 'var_fps = 1');
+  assert.equal(say('var_perf = 1'), 'var_perf = 1');
+  assert.ok(fps.isOn(), 'the frame rate comes with it');
+  assert.equal(say('var_perf=2'), 'var_perf = 2');
+  assert.ok(fps.isOn());
+  assert.match(say('var_perf=3'), /^cannot set/);
+  assert.equal(say('var_perf=0'), 'var_perf = 0');
+  assert.ok(!fps.isOn());
+  assert.equal(say('var_fps=1'), 'unknown variable: var_fps');
   assert.equal(say('var_view=900'), 'var_view = 900');
   assert.equal(say('var_radius=200'), 'var_radius = 200');
   assert.equal(traffic.radius(), 200);

@@ -44,9 +44,6 @@ export function createVariables({ garage, view, fps, traffic, clock, perf, resol
     var_peds: trafficFlag('peds', 'foot traffic'),
     var_radius: ranged('how far out cars, people and lights live, metres', RADIUS.min, RADIUS.max,
       () => traffic.radius(), (n) => traffic.setRadius(n)),
-    var_fps: flag('frame rate readout', () => fps.isOn(), (on) => {
-      if (on !== fps.isOn()) fps.toggle();
-    }),
     var_view: ranged('draw distance, metres', 100, 4000, () => view.get(), (n) => view.set(n)),
     var_radio: flag('music in vehicles', () => radio.on, (on) => { radio.on = on; }),
     var_station: {
@@ -59,7 +56,16 @@ export function createVariables({ garage, view, fps, traffic, clock, perf, resol
       },
     },
     var_volume: ranged('music volume', 0, 1, () => radio.volume, (n) => { radio.volume = n; }),
-    var_perf: flag('where each frame goes, bottom right', () => perf.isOn(), (on) => perf.set(on)),
+    var_perf: {
+      help: '1: info box, frame rate and where each frame goes; 2: also a chart (0|1|2)',
+      get: () => perf.level(),
+      set(text) {
+        if (!/^[012]$/.test(text)) return false;
+        perf.set(Number(text)); // the info box follows this too
+        if (perf.isOn() !== fps.isOn()) fps.toggle();
+        return true;
+      },
+    },
     var_resolution: ranged('drawing sharpness; lower is easier on the graphics card', 0.25, 1,
       () => resolution.get(), (n) => resolution.set(n)),
     var_tonemap: flag('film-like tone mapping', () => lighting.tonemap, (on) => { lighting.tonemap = on; }),

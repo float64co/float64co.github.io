@@ -21,9 +21,11 @@ It is then at `https://<your-site>/game/`. Only publish music you have the right
 While editing, run `npm run watch` in `client/` and refresh the page.
 Tests: `npm test` in `client/`.
 
-Performance: `npm run bench` times the CPU side without a browser. In game, `var_perf=1` shows where each frame goes, and `var_resolution=0.5` draws at half sharpness (if that raises the frame rate, the graphics card is the limit).
+Performance: `npm run bench` times the CPU side without a browser. In game, `var_perf=1` shows the info box (top left), the frame rate and where each frame goes, `var_perf=2` adds a chart of the last 5 seconds, and `var_resolution=0.5` draws at half sharpness (if that raises the frame rate, the graphics card is the limit).
 
 The game opens with a short intro; click or press a key to skip it.
+
+Click to play. Esc releases the mouse and pauses the game.
 
 Press ` in game for the console (`help` lists commands). Settings are variables: `var_peds=0`, `var_vehicle=bicycle`, `var_engine=5000`. Type any part of a name (`var_`, `radius`, `ped`) and press Tab to list matches.
 
@@ -33,7 +35,7 @@ The city is dressed as London (`client/src/streetscape.js`, `client/src/london.j
 One officer in five is a robot (white and blue, one eye, bars across the chest). At five stars some police cars are unmarked: plain black, with blue lights in the grille and windows.
 
 ### The gang
-Crews of three to five, dressed all in black, turn up on the pavement 45 to 60 m ahead of you (the first after 20 seconds, then 30 seconds after one is dealt with or left more than 120 m behind). If one spots you or your squad within 40 m they all open fire. Their shooting earns them a wanted level of their own (shown in the info box), and police are sent after them as well as, or instead of, you. Shooting them yourself is still a crime. `var_gang=0` turns them off.
+Crews of three to five, dressed all in black, turn up on the pavement 45 to 60 m ahead of you (the first after 20 seconds, then 30 seconds after one is dealt with or left more than 120 m behind). If one spots you or your squad within 40 m they all open fire. Their shooting earns them a wanted level of their own (shown in the info box, with `var_perf=1`), and police are sent after them as well as, or instead of, you. Shooting them yourself is still a crime. `var_gang=0` turns them off.
 
 ### Lighting
 A moving sun with warm mornings and evenings under a graded sky, film-like tone mapping, soft shadows under cars and people and at the foot of walls, and a glow around lamps, headlights, sirens and sparks. Each can be switched off from the console: `var_tonemap=0`, `var_sky=0`, `var_shading=0`, `var_glow=0`. Hold C to look behind you, in a vehicle or on foot (no firing while you do). In a vehicle the mouse swings the view round it (click to capture the pointer); C puts it back behind.

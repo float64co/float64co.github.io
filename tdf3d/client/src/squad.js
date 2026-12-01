@@ -10,7 +10,8 @@ import { runDown } from './knockdown.js';
 import { headGeometry } from './head.js';
 import { createOfficer, separate, sideDoor, pushOut } from './officers.js';
 import { createGunner } from './gunner.js';
-import { createNameTag } from './name-tag.js';
+import { createNameTag, tintNameTag } from './name-tag.js';
+import { SHOT_GROUPS } from './parts.js';
 
 // Seats as in a British car: you drive from the front right, so nobody shoots
 // from there. side is 1 for the left of the car and -1 for the right; seat is
@@ -117,7 +118,7 @@ export function createSquad(scene, physics, seed = 1, wallsBetween = () => []) {
     const dir = new THREE.Vector3(to.x - from.x, to.y - from.y, to.z - from.z);
     const length = dir.length();
     return !physics.castRay(new RAPIER.Ray(from, dir.normalize()), length - 0.3, true,
-      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, ignore);
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, SHOT_GROUPS, undefined, ignore);
   }
 
   function fire(member, from, target, ignore, result, dt) {
@@ -393,6 +394,7 @@ export function createSquad(scene, physics, seed = 1, wallsBetween = () => []) {
     draw() {
       for (const member of members) {
         const { actor, tag, gunner } = member;
+        tintNameTag(tag, member.hp / PLAYER_HP);
         if (actor && !member.aboard) {
           actor.draw();
           tag.position.set(actor.x, actor.down ? 0.7 : 2.05 + actor.lift, actor.z);

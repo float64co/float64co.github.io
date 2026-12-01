@@ -8,6 +8,7 @@ import { createOfficer, nearestOn, separate, sideDoor, beside, pushOut, OFFICER 
 import { createGunner } from './gunner.js';
 import { EVERY, EYE } from './police-robot.js';
 import { POLICE_GUNS, ARMED_FROM, DRAW, COVER, gunFor, hitChance } from './police-guns.js';
+import { SHOT_GROUPS } from './parts.js';
 
 const FOR_LEVEL = [0, 1, 2, 3, 4, 6]; // cars sent for each number of stars
 export const POLICE = { cars: 6, speed: 28, maxCars: 10 };
@@ -235,7 +236,7 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1, 
     const length = Math.hypot(dir.x, dir.y, dir.z);
     for (const k of ['x', 'y', 'z']) dir[k] /= length;
     return !physics.castRay(new RAPIER.Ray(from, dir), length, true,
-      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, body);
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, SHOT_GROUPS, undefined, body);
   }
 
   let friends = []; // others who can be shot at, from the player's side

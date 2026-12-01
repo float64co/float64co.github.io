@@ -10,6 +10,17 @@ export function part(group, geometry, mat, x, y, z) {
   return mesh;
 }
 
+// A car's cabin is solid to everything but bullets and lines of sight, which
+// pass as through its windows. Rays for those are cast with SHOT_GROUPS.
+const GLAZED = 0x0004;
+export const SHOT_GROUPS = (0xffff << 16) | (0xffff & ~GLAZED);
+
+// A cabin's box on a body, adding nothing to its weight or balance.
+export function addCabin(physics, body, [w, h, d], [x, y, z]) {
+  physics.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y, z)
+    .setDensity(0).setCollisionGroups((GLAZED << 16) | 0xffff), body);
+}
+
 // A box-shaped dynamic body. massY lowers the centre of mass to resist rolling.
 export function makeBody(physics, spawn, [w, h, d], mass, [ix, iy, iz], massY) {
   const body = physics.createRigidBody(

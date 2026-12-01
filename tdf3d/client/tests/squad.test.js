@@ -148,6 +148,22 @@ test('a name tag floats over each of them while they can be seen', async () => {
   assert.ok(tag.material.map);
 });
 
+test('names turn from white to red as the squad are hurt', () => {
+  const r = setup();
+  r.run(3);
+  assert.equal(r.garage.toggle(), null);
+  r.run(2);
+  const [member] = r.squad;
+  const colour = () => {
+    r.traffic.squad.draw();
+    return member.tag.material.color.getHexString();
+  };
+  for (const [hp, expected] of [[100, 'ffffff'], [50, 'ff8080'], [0, 'ff0000']]) {
+    member.hp = hp;
+    assert.equal(colour(), expected);
+  }
+});
+
 // How far inside any building a point is (0 if outside).
 function inside(p) {
   let deep = 0;

@@ -42,6 +42,7 @@ test('the game starts, runs frames and handles getting out, switching and firing
       },
       createElement: element,
       body: { append() {} },
+      addEventListener() {},
       pointerLockElement: null,
       exitPointerLock() { this.releases = (this.releases ?? 0) + 1; },
     },
@@ -70,8 +71,25 @@ test('the game starts, runs frames and handles getting out, switching and firing
   };
   const hud = () => page.get('hud').textContent;
 
+  // Until the mouse is captured it is paused behind the menu, and silent.
+  frames(10);
+  const menu = () => page.get('menu');
+  assert.ok(!menu().hidden);
+  assert.ok(page.get('radio').hidden);
+  send(listeners, 'keydown', { code: 'KeyF' });
+  frames(10);
+  assert.match(hud(), /car/, 'got out while paused');
+  let asked = 0;
+  canvas.requestPointerLock = () => { asked++; };
+  send(menu().listeners, 'click');
+  assert.equal(asked, 1, 'clicking the menu did not capture');
+  document.pointerLockElement = canvas;
   frames(60);
+  assert.ok(menu().hidden);
   assert.match(hud(), /HP 100[\s\S]*car/);
+  assert.ok(page.get('hud').hidden, 'the info box needs var_perf=1');
+  assert.ok(!page.get('hp').hidden);
+  assert.equal(String(page.get('hp').textContent), '100');
   assert.ok(!page.get('radio').hidden);
   assert.equal(page.get('radio-station').textContent, 'Amen FM');
   assert.equal(page.get('radio-track').textContent, '♪ Night City');
@@ -110,13 +128,17 @@ test('the game starts, runs frames and handles getting out, switching and firing
   backquote();
   assert.equal(document.releases, 1, 'the console needs the pointer');
   document.pointerLockElement = null;
+  frames(1);
+  assert.ok(menu().hidden, 'the menu covered the console');
   backquote();
   assert.equal(requests, 2, 'not given back');
+  frames(1);
+  assert.ok(!menu().hidden, 'no menu when the browser has not given it back');
+  document.pointerLockElement = canvas;
   send(listeners, 'keydown', { code: 'KeyF' });
   send(listeners, 'keyup', { code: 'KeyF' });
   frames(10);
   assert.match(hud(), /on foot/);
-  document.pointerLockElement = null;
   send(listeners, 'wheel', { deltaY: 100 });
   frames(10);
   assert.match(hud(), /Glock 17 17\/17/);

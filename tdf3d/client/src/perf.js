@@ -1,8 +1,15 @@
-// A readout of where each frame's time goes. Off until var_perf=1.
+// A readout of where each frame's time goes. Off until var_perf=1; var_perf=2
+// also charts it frame by frame.
+import { SPAN } from './perf-chart.js';
+
 const EVERY = 500; // ms between updates
 
-export function createPerf(element, renderer, now = () => performance.now()) {
+export function createPerf(element, renderer, now = () => performance.now(), chart = null) {
+  let level = 0;
   let on = false;
+  let history = []; // frames for the chart: { at, ms, busy, gpu }
+  let current = null; // the one under way
+  let asked = null;   // the one the graphics card is timing
   let spent = new Map(); // section -> ms since the last update
   let frames = 0;
   let worst = 0;
@@ -19,8 +26,10 @@ export function createPerf(element, renderer, now = () => performance.now()) {
   function collect() {
     if (!waiting || !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return;
     if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) {
-      card.total += gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6;
+      const ms = gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6;
+      card.total += ms;
       card.count++;
+      if (asked) asked.gpu = ms;
     }
     gl.deleteQuery(query);
     waiting = false;
@@ -54,18 +63,27 @@ export function createPerf(element, renderer, now = () => performance.now()) {
 
   return {
     isOn: () => on,
+    level: () => level,
+    // 0 off, 1 the readout, 2 the readout and the chart.
     set(value) {
-      on = value;
+      level = Number(value);
+      on = level > 0;
       element.hidden = !on;
       element.textContent = on ? 'measuring…' : '';
       since = last = null;
+      history = [];
+      current = asked = null;
+      chart?.show(level > 1);
+      if (level > 1) chart?.draw(history);
     },
     // Run something, counting its time under `name`.
     time(name, work) {
       if (!on) return work();
       const start = now();
       const result = work();
-      spent.set(name, (spent.get(name) ?? 0) + now() - start);
+      const took = now() - start;
+      spent.set(name, (spent.get(name) ?? 0) + took);
+      if (current) current.busy += took;
       return result;
     },
     // Like time, for the drawing itself, which the graphics card finishes later.
@@ -76,6 +94,7 @@ export function createPerf(element, renderer, now = () => performance.now()) {
       if (start) {
         query = gl.createQuery();
         gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
+        asked = current;
       }
       this.time('submit drawing', work);
       if (start) {
@@ -96,7 +115,15 @@ export function createPerf(element, renderer, now = () => performance.now()) {
           reset(at);
         }
       }
+      if (current) {
+        current.ms = at - last;
+        history.push(current);
+        while (history.length && history[0].at < at - SPAN) history.shift();
+      }
       last = at;
+      current = level > 1 ? { at, ms: 0, busy: 0, gpu: null } : null;
+      // Counted like anything else, so that its own cost shows.
+      if (current && chart) this.time('chart', () => chart.draw(history));
     },
   };
 }

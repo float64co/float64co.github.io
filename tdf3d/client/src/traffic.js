@@ -24,6 +24,8 @@ import { runDown } from './knockdown.js';
 import { nearestOn } from './officers.js';
 import { createSuit, SUIT } from './suit.js';
 import { createPoles, PARTS } from './poles.js';
+import { addCabin, SHOT_GROUPS } from './parts.js';
+import { CABIN } from './carbody.js';
 
 const RADIUS = { car: 1.8, bus: 3, motorbike: 0.8, bicycle: 0.7, helicopter: 2, spaceplane: 4, 'on foot': 0.4 };
 const LIGHT = { green: 0x00e676, amber: 0xffc400, red: 0xff1744 };
@@ -387,6 +389,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
         physics.createCollider(isBus(car)
           ? RAPIER.ColliderDesc.cuboid(1.15, 1.9, car.half).setTranslation(0, 1.4, 0)
           : RAPIER.ColliderDesc.cuboid(1, 0.4, 2), body);
+        if (!isBus(car)) addCabin(physics, body, CABIN.size, CABIN.at);
         bodies.set(car.id, body);
       }
       body.setNextKinematicTranslation({ x: car.x, y: 0.8, z: car.z });
@@ -578,7 +581,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
   // How far along a ray the first thing is, without harming it.
   function sight(from, dir, reach, ignore) {
     const solid = physics.castRay(new RAPIER.Ray(from, dir), reach, true,
-      undefined, undefined, undefined, ignore);
+      undefined, SHOT_GROUPS, undefined, ignore);
     const upTo = solid ? solid.timeOfImpact : reach;
     const standing = sim.raycast(from, dir, upTo)?.distance ?? upTo;
     const near = police.sightGunner(from, dir, standing) ?? standing;

@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 
 const CHARRED = 0x1c1a18;
+// The block on top: its size, and where it sits from the middle of the shell.
+export const CABIN = { size: [1.7, 0.7, 2], at: [0, 0.75, -0.3] };
 
 // How much each place gives: broad folds, with a little grain. The same for any
 // vertices that share a place, so that edges don't split.
@@ -74,7 +76,7 @@ export function createCarBody({ body = 0xd62828, cabin, livery } = {}) {
   const parts = [
     [livery === 'police' ? policePaint(new THREE.BoxGeometry(2, 0.8, 4, 8, 3, 16), body)
       : new THREE.BoxGeometry(2, 0.8, 4, 8, 3, 16), lower, [0, 0, 0]],
-    [new THREE.BoxGeometry(1.7, 0.7, 2, 7, 3, 8), upper, [0, 0.75, -0.3]],
+    [new THREE.BoxGeometry(...CABIN.size, 7, 3, 8), upper, CABIN.at],
   ].map(([geometry, material, [x, y, z]]) => {
     geometry.translate(x, y, z);
     group.add(new THREE.Mesh(geometry, material));

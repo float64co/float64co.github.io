@@ -7,6 +7,7 @@ import { rng } from './city.js';
 import { createOfficer, separate, pushOut, OFFICER } from './officers.js';
 import { headGeometry, personOf } from './head.js';
 import { createWanted } from './wanted.js';
+import { SHOT_GROUPS } from './parts.js';
 
 export const GANG = {
   size: [3, 5],      // members in a crew
@@ -114,7 +115,7 @@ export function createGang(scene, physics, seed = 1, map) {
     const length = Math.hypot(dir.x, dir.y, dir.z) || 1;
     for (const k of ['x', 'y', 'z']) dir[k] /= length;
     return !physics.castRay(new RAPIER.Ray(from, dir), Math.max(0, length - 0.4), true,
-      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, ignore);
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, SHOT_GROUPS, undefined, ignore);
   }
 
   function trace(from, to) {

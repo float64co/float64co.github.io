@@ -1,9 +1,9 @@
 // Car, motorbike and bicycle: all use Rapier's ray-cast vehicle controller.
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { material, part, makeBody } from './parts.js';
+import { material, part, makeBody, addCabin } from './parts.js';
 import { headGeometry, headMaterial } from './head.js';
-import { createCarBody } from './carbody.js';
+import { createCarBody, CABIN } from './carbody.js';
 import { createCondition } from './damage.js';
 import { createBusBody, BUS_DAMAGE } from './london.js';
 import { AIR_TUNES } from './air.js';
@@ -80,6 +80,7 @@ export function createGroundVehicle(name, scene, physics, spawn, colours) {
   const fold = spec.fold ?? -0.55;
   const body = makeBody(physics, spec.ride && spawn.y < spec.ride ? { ...spawn, y: spec.ride } : spawn,
     spec.size, spec.mass, spec.inertia, -spec.size[1] / 2);
+  if (name === 'car') addCabin(physics, body, CABIN.size, CABIN.at); // a bus's one box covers it all
 
   body.userData = { halfL: spec.size[2] / 2, halfW: spec.size[0] / 2 };
   const vehicle = physics.createVehicleController(body);

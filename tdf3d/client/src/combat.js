@@ -4,6 +4,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { createGun } from './guns.js';
 import { WEAPONS, PUNCH, createArsenal } from './weapons.js';
 import { material, part } from './parts.js';
+import { SHOT_GROUPS } from './parts.js';
 
 const FLASH = 0.05; // seconds a tracer stays visible
 
@@ -77,7 +78,7 @@ export function createCombat(scene, camera, physics, traffic) {
       const out = new THREE.Vector3().copy(muzzle).sub(chest);
       const arm = out.length();
       const wall = physics.castRay(new RAPIER.Ray(chest, out.normalize()), arm, true,
-        RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, walker.body);
+        RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, SHOT_GROUPS, undefined, walker.body);
       if (wall) muzzle.copy(chest).addScaledVector(out, Math.max(0, wall.timeOfImpact - 0.05));
       direction.copy(target).sub(muzzle);
       const far = direction.length();
@@ -85,7 +86,7 @@ export function createCombat(scene, camera, physics, traffic) {
       // A little past the point, so that a surface exactly there is struck.
       const length = Math.min(weapon.range, far + 0.5);
       const solid = physics.castRay(new RAPIER.Ray(muzzle, direction), length, true,
-        undefined, undefined, undefined, walker.body);
+        undefined, SHOT_GROUPS, undefined, walker.body);
       const reach = solid ? solid.timeOfImpact : length;
       const hit = traffic.shoot(muzzle, direction, reach, solid?.collider, weapon.damage);
 

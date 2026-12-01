@@ -14,11 +14,15 @@
     #hud { position: fixed; top: 10px; left: 10px; padding: 8px 12px; background: #0009; white-space: pre; font-size: 67%; }
     #fps { position: fixed; top: 10px; right: 10px; z-index: 1; padding: 8px 12px; background: #0009; color: #fff; }
     #fps[hidden] { display: none; }
-    #ammo { position: fixed; bottom: 44px; right: 56px; font-size: 72px; font-weight: bold; color: #fff; text-shadow: 0 0 4px #000; pointer-events: none; }
-    #ammo[hidden] { display: none; }
-    #ammo:not([hidden]) ~ #perf { bottom: 146px; }
-    #perf { position: fixed; bottom: 10px; right: 10px; z-index: 1; margin: 0; padding: 8px 12px; background: #000c; pointer-events: none; }
-    #perf[hidden] { display: none; }
+    #hp { left: 56px; }
+    #ammo { right: 56px; }
+    #hp, #ammo { position: fixed; bottom: 44px; font-size: 72px; font-weight: bold; color: #fff; text-shadow: 0 0 4px #000; pointer-events: none; }
+    #hp[hidden], #ammo[hidden] { display: none; }
+    #ammo:not([hidden]) ~ #perf-box { bottom: 146px; }
+    #perf-box { position: fixed; bottom: 10px; right: 10px; z-index: 1; display: flex; align-items: flex-end; gap: 6px; pointer-events: none; }
+    #perf { margin: 0; padding: 8px 12px; background: #000c; }
+    #perf-chart { width: 320px; height: 150px; background: #000c; }
+    #perf[hidden], #perf-chart[hidden] { display: none; }
     #wanted { position: fixed; top: 10px; right: 12px; font-size: 24px; letter-spacing: 0.3em; margin-right: -0.3em; text-shadow: 0 0 3px #000; pointer-events: none; }
     #fps:not([hidden]) ~ #wanted { top: 52px; }
     #radio { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); max-width: 44vw; text-align: center; white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 10px #000a; pointer-events: none; }
@@ -28,6 +32,9 @@
     #radio-track { font-size: 24px; font-weight: bold; }
     #crosshair { position: fixed; top: 50%; left: 50%; width: 4px; height: 4px; margin: -2px; background: #fff; box-shadow: 0 0 0 1px #000; pointer-events: none; }
     #crosshair[hidden] { display: none; }
+    #menu { position: fixed; inset: 0; z-index: 6; display: grid; place-content: center; text-align: center; background: #000a; cursor: pointer; }
+    #menu[hidden] { display: none; }
+    #menu h1 { margin: 0 0 8px; letter-spacing: .3em; }
     #console { position: fixed; inset: 0 0 auto 0; height: 60vh; display: flex; flex-direction: column; background: #000d; }
     #console[hidden] { display: none; }
     #console pre { flex: 1; min-height: 3em; margin: 0; padding: 8px 12px; overflow-y: auto; }
@@ -38,7 +45,7 @@
     #console li span:last-child { color: #bbb; }
     #console input { padding: 8px 12px; font: inherit; color: inherit; background: #222; border: 0; outline: 0; }
   </style>
-  <script type="module" crossorigin src="./assets/index-CDwDm9Iy.js"></script>
+  <script type="module" crossorigin src="./assets/index-DV1Vl_QW.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/air-traffic-ljcqpjKD.js">
   <link rel="stylesheet" crossorigin href="./assets/index-B8szfZ6S.css">
 </head>
@@ -48,9 +55,19 @@
   <div id="wanted"></div>
   <div id="radio" hidden><div id="radio-station"></div><div id="radio-track"></div></div>
   <div id="verdict" hidden></div>
+  <div id="hp" hidden></div>
   <div id="ammo" hidden></div>
-  <pre id="perf" hidden></pre>
+  <div id="perf-box"><canvas id="perf-chart" hidden></canvas><pre id="perf" hidden></pre></div>
   <div id="crosshair" hidden></div>
+  <div id="menu" hidden>
+    <h1>TOUR DE FORCE</h1>
+    <p><b>Click to play</b></p>
+    <p>WASD or arrows move · Mouse look · Shift run · Space brake<br>
+       F get in/out · G fly · V view · hold C look back<br>
+       Wheel switch weapon · LMB fire/punch · R reload<br>
+       N next track · B station · M radio · ` console · Esc pause</p>
+    <p id="credit"></p>
+  </div>
   <div id="console" hidden><pre></pre><ul hidden></ul><input aria-label="console command" autocomplete="off" spellcheck="false"></div>
 </body>
 </html>

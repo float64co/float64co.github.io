@@ -52,6 +52,22 @@ test('a robot can lean out of a car', () => {
   assert.ok(gunner.robot && gunner.group.getObjectByName('eye') && !gunner.group.getObjectByName('helmet'));
 });
 
+test('someone leaning out of a car looks where they are firing', () => {
+  const { scene, physics } = world();
+  const garage = createGarage(scene, physics, { x: 0, y: 1.5, z: 30 });
+  for (const robot of [false, true]) {
+    const gunner = createGunner(garage.current, null, 0.35, null, robot);
+    for (const [x, y, z] of [[20, 1, 60], [-15, 8, 30], [5, 0, -10]]) {
+      const target = new THREE.Vector3(x, y, z);
+      gunner.aim(target, 'Glock 17');
+      const at = gunner.head.getWorldPosition(new THREE.Vector3());
+      const facing = gunner.head.getWorldDirection(new THREE.Vector3());
+      assert.ok(facing.dot(target.sub(at).normalize()) > 0.999);
+    }
+    gunner.remove();
+  }
+});
+
 // Run the police against a standing player at `level` until several have arrived.
 function chase(level) {
   const { scene, physics } = world();
