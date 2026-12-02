@@ -10,9 +10,12 @@
   pre {
     margin: 0;
     overflow-x: auto;
-    font-family: Consolas, "DejaVu Sans Mono", Menlo, monospace;
+    font-family: Consolas, "DejaVu Sans Mono", Menlo, "Roboto Mono", "Droid Sans Mono", monospace;
     font-size: clamp(9px, 1.53vw, 13.5px);
     line-height: 1.4;
+    -webkit-text-size-adjust: none;
+    text-size-adjust: none;
+    font-variant-ligatures: none;
   }
   .art { line-height: 1.15; }
   a { color: #fff; }
@@ -33,7 +36,7 @@
   @media (max-width: 700px) {
     body { padding: 16px 10px; }
     main { width: 100%; }
-    pre.art { font-size: 2.4vw; overflow: hidden; }
+    pre.art { font-size: 2.4vw; overflow-x: auto; }
     .idx { font-size: 14px; }
     .row.hd { display: none; }
     .row { grid-template-columns: 1fr auto; padding: .5em 0; border-bottom: 1px solid #222; }
@@ -72,5 +75,29 @@
 <div class="d eof">-- EOF --</div>
 </div>
 </main>
+<script>
+// Fit the banner to the container using the font the device actually renders.
+(function () {
+  var art = document.querySelector('pre.art');
+  var main = document.querySelector('main');
+  var mq = window.matchMedia('(max-width: 700px)');
+  function fit() {
+    art.style.fontSize = '';
+    art.style.width = '';
+    if (!mq.matches) return;
+    art.style.fontSize = '10px';
+    art.style.width = 'max-content';
+    var w = art.getBoundingClientRect().width;
+    art.style.width = '';
+    if (!w) return;
+    var size = Math.floor(10 * main.clientWidth / w * 10) / 10;
+    art.style.fontSize = Math.min(size, 13.5) + 'px';
+  }
+  fit();
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', fit);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+})();
+</script>
 </body>
 </html>
