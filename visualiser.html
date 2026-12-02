@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Audio Visualiser</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0d14; color: #e6e8ef; font: 14px system-ui, sans-serif;
+         display: flex; flex-direction: column; height: 100vh; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 16px;
+           background: #12151f; border-bottom: 1px solid #222838; }
+  label.file { background: #088ce0; color: #fff; padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+  label.file:hover { background: #2aa3f0; }
+  input[type=file] { display: none; }
+  select, button { background: #1b2030; color: inherit; border: 1px solid #2c3450; border-radius: 6px; padding: 7px 10px; }
+  button { cursor: pointer; }
+  #name { opacity: .7; flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  audio { width: 100%; }
+  main { flex: 1; position: relative; min-height: 0; background: #0b0d14; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #g { display: none; }
+  #hint { position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+          pointer-events: none; opacity: .6; font-size: 18px; }
+  body.drag main { outline: 3px dashed #5b6cff; outline-offset: -12px; }
+  footer { padding: 8px 16px; background: #12151f; border-top: 1px solid #222838; }
+</style>
+</head>
+<body>
+<header>
+  <label class="file">Choose audio file<input id="file" type="file" accept="audio/*"></label>
+  <span id="name">No file selected</span>
+  <select id="mode">
+    <option value="psy" selected>Psychedelic (Minter)</option>
+    <option value="bars">Frequency bars</option>
+    <option value="wave">Waveform</option>
+    <option value="radial">Radial</option>
+    <option value="spectro">Spectrogram waterfall</option>
+    <option value="lissajous">Oscilloscope XY (stereo)</option>
+    <option value="particles">Particle fountain</option>
+    <option value="terrain">3D terrain</option>
+    <option value="plasma">Plasma + metaballs (WebGL)</option>
+    <option value="flash">Beat flash</option>
+  </select>
+  <button id="full">Fullscreen</button>
+</header>
+<main>
+  <canvas id="c"></canvas>
+  <canvas id="g"></canvas>
+  <div id="hint">Drop an audio file here<br>or use “Choose audio file”<br><small>Processed entirely in your browser</small></div>
+</main>
+<footer><audio id="audio" controls></audio></footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const audio = $('audio'), canvas = $('c'), ctx = canvas.getContext('2d');
+const BG = '#0b0d14';
+let actx, analyser, anL, anR, freq, time, tL, tR, currentUrl;
+
+/* ---------- audio graph ---------- */
+function setupAudioGraph() {
+  if (actx) return;
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = actx.createMediaElementSource(audio);
+  analyser = actx.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0.8;
+  src.connect(analyser);
+  analyser.connect(actx.destination);
+
+  // separate left/right analysers for the stereo XY scope
+  const split = actx.createChannelSplitter(2);
+  anL = actx.createAnalyser(); anR = actx.createAnalyser();
+  anL.fftSize = anR.fftSize = 2048;
+  src.connect(split);
+  split.connect(anL, 0); split.connect(anR, 1);
+
+  freq = new Uint8Array(analyser.frequencyBinCount);
+  time = new Uint8Array(analyser.fftSize);
+  tL = new Uint8Array(2048); tR = new Uint8Array(2048);
+}
+
+function loadFile(file) {
+  if (!file) return;
+  if (!file.type.startsWith('audio/') && !/\.(mp3|wav|ogg|m4a|flac|aac|opus|webm)$/i.test(file.name)) {
+    $('name').textContent = 'Not an audio file: ' + file.name; return;
+  }
+  if (currentUrl) URL.revokeObjectURL(currentUrl);
+  currentUrl = URL.createObjectURL(file);   // local blob URL, never sent anywhere
+  audio.src = currentUrl;
+  $('name').textContent = file.name;
+  $('hint').style.display = 'none';
+  setupAudioGraph();
+  actx.resume();
+  audio.play().catch(() => {});
+}
+
+$('file').addEventListener('change', e => loadFile(e.target.files[0]));
+audio.addEventListener('play', () => { setupAudioGraph(); actx.resume(); });
+$('full').onclick = () => document.querySelector('main').requestFullscreen?.();
+
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drag'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drag'); });
+addEventListener('drop', e => {
+  e.preventDefault(); document.body.classList.remove('drag');
+  loadFile(e.dataTransfer.files[0]);
+});
+
+/* ---------- sizing / mode switching ---------- */
+const DPR = () => devicePixelRatio || 1;
+const glc = $('g');
+function resize() {
+  const r = document.querySelector('main').getBoundingClientRect(), d = DPR();
+  for (const c of [canvas, glc]) { c.width = Math.max(1, r.width * d); c.height = Math.max(1, r.height * d); }
+  clear();
+}
+function clear() { ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.fillStyle = BG; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+addEventListener('resize', resize);
+document.addEventListener('fullscreenchange', resize);
+$('mode').addEventListener('change', () => {
+  const gl = $('mode').value === 'plasma';
+  glc.style.display = gl ? 'block' : 'none';
+  canvas.style.display = gl ? 'none' : 'block';
+  clear(); particles.length = 0; rings.length = 0;
+});
+
+/* ---------- shared analysis: bands + beat detection ---------- */
+let bass = 0, mid = 0, treb = 0, beat = 0, beatNow = false, lastBeat = 0, bassAvg = 0, hueDrift = 0;
+const bands = new Float32Array(8);
+const EDGES = [0, 3, 6, 12, 24, 48, 96, 192, 384];
+function analyse(t) {
+  analyser.getByteFrequencyData(freq);
+  analyser.getByteTimeDomainData(time);
+  anL.getByteTimeDomainData(tL); anR.getByteTimeDomainData(tR);
+  const avg = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += freq[i]; return s / ((b - a) * 255); };
+  bass = avg(0, 8); mid = avg(8, 80); treb = avg(80, 300);
+  for (let i = 0; i < 8; i++) bands[i] = avg(EDGES[i], EDGES[i + 1]);
+  beatNow = bass > 0.3 && bass > bassAvg * 1.3 && t - lastBeat > 160;
+  if (beatNow) { lastBeat = t; beat = 1; } else beat *= 0.9;
+  bassAvg = bassAvg * 0.95 + bass * 0.05;
+  hueDrift = (hueDrift + 0.4 + bass * 3) % 360;
+}
+
+/* ---------- 1. bars ---------- */
+function drawBars(W, H, t) {
+  fade(0.35);
+  const n = 96, usable = Math.floor(freq.length * 0.75), step = usable / n, bw = W / n;
+  for (let i = 0; i < n; i++) {
+    let v = 0; for (let j = 0; j < step; j++) v = Math.max(v, freq[Math.floor(i * step + j)]);
+    const h = (v / 255) ** 1.4 * H * 0.9;
+    ctx.fillStyle = `hsl(${(i / n * 280 + t / 40) % 360} 85% ${45 + v / 255 * 20}%)`;
+    ctx.fillRect(i * bw + 1, H - h, bw - 2, h);
+  }
+}
+function fade(a) { ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = `rgba(11,13,20,${a})`; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+
+/* ---------- 2. waveform ---------- */
+function drawWave(W, H, t) {
+  fade(0.35);
+  ctx.lineWidth = 3 * DPR();
+  ctx.strokeStyle = `hsl(${(t / 20) % 360} 90% 60%)`;
+  ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 12;
+  ctx.beginPath();
+  for (let i = 0; i < time.length; i++) {
+    const x = i / (time.length - 1) * W, y = time[i] / 255 * H;
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  }
+  ctx.stroke(); ctx.shadowBlur = 0;
+}
+
+/* ---------- 3. radial ---------- */
+function drawRadial(W, H, t) {
+  fade(0.35);
+  const cx = W / 2, cy = H / 2, base = Math.min(W, H) * 0.2, n = 128;
+  ctx.lineWidth = 3 * DPR();
+  for (let i = 0; i < n; i++) {
+    const v = freq[Math.floor(i / n * freq.length * 0.6)] / 255;
+    const a = i / n * Math.PI * 2 + t / 6000;
+    const r1 = base * (1 + bass * 0.3), r2 = r1 + v * Math.min(W, H) * 0.3;
+    ctx.strokeStyle = `hsl(${(i / n * 280 + t / 30) % 360} 85% 60%)`;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+    ctx.stroke();
+  }
+}
+
+/* ---------- 4. Minter-style psychedelic feedback kaleidoscope ---------- */
+function drawPsy(W, H, t) {
+  const cx = W / 2, cy = H / 2, m = Math.min(W, H);
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(0.003 + mid * 0.02 * Math.sin(t / 3000));
+  const z = 1.012 + bass * 0.03;
+  ctx.scale(z, z);
+  ctx.translate(-cx, -cy);
+  ctx.globalAlpha = 0.94;
+  ctx.drawImage(canvas, 0, 0);
+  ctx.restore();
+  fade(0.05);
+
+  const seg = 8, d = DPR();
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(t / 4000);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineWidth = (1.5 + bass * 5) * d;
+  for (let k = 0; k < seg; k++) {
+    ctx.save();
+    ctx.rotate(k * Math.PI * 2 / seg);
+    if (k % 2) ctx.scale(1, -1);
+    ctx.strokeStyle = `hsl(${(hueDrift + k * 40) % 360} 100% ${50 + treb * 30}%)`;
+    ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 10 * d;
+    ctx.beginPath();
+    const pts = 128;
+    for (let i = 0; i < pts; i++) {
+      const w = (time[i * 4] - 128) / 128;
+      const r = m * (0.08 + 0.4 * i / pts) + w * m * 0.12;
+      const a = (i / pts) * (Math.PI / seg) * 1.8 + Math.sin(i / 10 + t / 500) * 0.05;
+      const x = Math.cos(a) * r, y = Math.sin(a) * r;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  const cr = m * (0.05 + bass * 0.12);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, cr);
+  g.addColorStop(0, `hsla(${(hueDrift + 180) % 360} 100% 70% / .9)`);
+  g.addColorStop(1, 'transparent');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0, 0, cr, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+/* ---------- 5. spectrogram waterfall ---------- */
+function drawSpectro(W, H) {
+  const s = Math.max(1, Math.round(2 * DPR()));
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'copy';
+  ctx.drawImage(canvas, -s, 0);                 // scroll left
+  ctx.globalCompositeOperation = 'source-over';
+  const rowH = Math.max(1, Math.round(DPR()));
+  for (let y = 0; y < H; y += rowH) {
+    const frac = 1 - y / H;                      // low freqs at the bottom
+    const bin = Math.floor(frac * frac * freq.length * 0.6);
+    const v = freq[bin] / 255;
+    ctx.fillStyle = `hsl(${250 - v * 250} 100% ${v ** 0.8 * 58}%)`;
+    ctx.fillRect(W - s, y, s, rowH);
+  }
+}
+
+/* ---------- 6. oscilloscope XY (stereo Lissajous) ---------- */
+function drawLissajous(W, H, t) {
+  fade(0.18);
+  const cx = W / 2, cy = H / 2, sc = Math.min(W, H) * 0.45;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineWidth = 1.5 * DPR();
+  ctx.strokeStyle = `hsl(${(t / 25) % 360} 100% 60%)`;
+  ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 8 * DPR();
+  ctx.beginPath();
+  for (let i = 0; i < tL.length; i++) {
+    const l = (tL[i] - 128) / 128, r = (tR[i] - 128) / 128;
+    // rotate 45° so mono material is a vertical line, wide stereo spreads sideways
+    const x = cx + (l - r) * 0.7071 * sc * 1.6, y = cy - (l + r) * 0.7071 * sc * 1.6;
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0; ctx.globalCompositeOperation = 'source-over';
+}
+
+/* ---------- 7. particle fountain ---------- */
+const particles = [];
+function drawParticles(W, H, t) {
+  fade(0.22);
+  const u = Math.min(W, H) / 800, cx = W / 2, cy = H * 0.85;
+  const spawn = (n, speed, spread) => {
+    for (let i = 0; i < n && particles.length < 2500; i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * spread, v = speed * (0.5 + Math.random());
+      particles.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, hue: (hueDrift + Math.random() * 60) % 360 });
+    }
+  };
+  spawn(Math.round(treb * 12 + mid * 8), 7 * u, 1.2);
+  if (beatNow) spawn(120 + Math.round(bass * 200), 16 * u, 2.6);
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.vy += 0.18 * u; p.x += p.vx; p.y += p.vy; p.life -= 0.008;
+    if (p.life <= 0 || p.y > H + 20) { particles.splice(i, 1); continue; }
+    ctx.fillStyle = `hsla(${p.hue} 100% 60% / ${p.life})`;
+    const s = (2 + p.life * 3) * DPR();
+    ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/* ---------- 8. 3D synthwave terrain ---------- */
+const ROWS = 40, COLS = 64, history = [];
+let terrainTick = 0;
+function drawTerrain(W, H, t) {
+  if (terrainTick++ % 2 === 0) {
+    const row = new Float32Array(COLS);
+    for (let c = 0; c < COLS; c++) {
+      const i = Math.floor((c / COLS) ** 1.6 * freq.length * 0.5);
+      row[c] = freq[i] / 255;
+    }
+    history.unshift(row); if (history.length > ROWS) history.pop();
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#12002b'); sky.addColorStop(0.35, '#4a0a5c'); sky.addColorStop(1, BG);
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  const horizon = H * 0.35, cx = W / 2;
+  // sun
+  ctx.fillStyle = `hsl(${40 - bass * 30} 100% 60%)`;
+  ctx.beginPath(); ctx.arc(cx, horizon - H * 0.02, H * (0.09 + bass * 0.03), 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = 1.5 * DPR();
+  for (let r = history.length - 1; r >= 0; r--) {
+    const row = history[r], d = 1 + (r / (ROWS - 1)) * 7, base = horizon + (H * 0.62) / d;
+    ctx.beginPath();
+    for (let c = 0; c < COLS; c++) {
+      const edge = Math.sin(Math.PI * c / (COLS - 1));
+      const x = cx + (c / (COLS - 1) - 0.5) * W * 1.7 / d;
+      const y = base - row[c] * edge * H * 0.45 / d;
+      c ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.lineTo(cx + W * 0.85 / d, H); ctx.lineTo(cx - W * 0.85 / d, H); ctx.closePath();
+    ctx.fillStyle = BG; ctx.fill();               // hides rows behind this one
+    ctx.strokeStyle = `hsl(${190 + (r / ROWS) * 120} 100% ${70 - r * 0.9}%)`;
+    ctx.stroke();
+  }
+}
+
+/* ---------- 9. beat flash ---------- */
+const rings = [];
+function drawFlash(W, H, t) {
+  fade(0.3);
+  const cx = W / 2, cy = H / 2, m = Math.min(W, H);
+  if (beatNow) rings.push({ r: m * 0.05, hue: (hueDrift + 120) % 360, a: 1 });
+  ctx.globalAlpha = 1; ctx.fillStyle = `hsla(${hueDrift} 100% 55% / ${beat * 0.45})`;
+  ctx.fillRect(0, 0, W, H);
+  ctx.lineWidth = 4 * DPR();
+  for (let i = rings.length - 1; i >= 0; i--) {
+    const q = rings[i]; q.r += m * 0.02; q.a -= 0.015;
+    if (q.a <= 0) { rings.splice(i, 1); continue; }
+    ctx.strokeStyle = `hsla(${q.hue} 100% 65% / ${q.a})`;
+    ctx.beginPath(); ctx.arc(cx, cy, q.r, 0, Math.PI * 2); ctx.stroke();
+  }
+  const cr = m * (0.06 + bass * 0.12 + beat * 0.05);
+  ctx.fillStyle = `hsl(${(hueDrift + 180) % 360} 100% ${55 + beat * 25}%)`;
+  ctx.beginPath(); ctx.arc(cx, cy, cr, 0, Math.PI * 2); ctx.fill();
+}
+
+/* ---------- 10. WebGL plasma + metaballs ---------- */
+let glState = null;
+function initGL() {
+  const gl = glc.getContext('webgl');
+  if (!gl) return (glState = { failed: true });
+  const vs = `attribute vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }`;
+  const fs = `precision mediump float;
+    uniform vec2 r; uniform float t, hue; uniform float b[8];
+    vec3 pal(float x){ return .5 + .5*cos(6.28318*(x + vec3(0., .33, .67))); }
+    void main(){
+      vec2 p = (gl_FragCoord.xy*2. - r) / min(r.x, r.y);
+      float v = sin(p.x*3. + t) + sin(p.y*4. - t*1.3) + sin((p.x+p.y)*2. + t*.7)
+              + sin(length(p)*5. - t*2. + b[0]*6.);
+      vec3 col = pal(v*.12 + hue) * (.3 + .15*sin(v*3.));
+      float f = 0.;
+      for (int i = 0; i < 8; i++) {
+        float fi = float(i);
+        vec2 c = .75*vec2(sin(t*(.3+.11*fi) + fi*1.7), cos(t*(.27+.09*fi) + fi*2.3));
+        float rad = .1 + .3*b[i];
+        f += rad*rad / dot(p-c, p-c);
+      }
+      float body = smoothstep(.9, 1.15, f), edge = smoothstep(.6, .9, f) - body;
+      col = mix(col, pal(f*.15 + hue + .5), body);
+      col += edge * pal(hue + .2) * 1.2;
+      gl_FragColor = vec4(col, 1.);
+    }`;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s)); return s; };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p');
+  gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  glState = { gl, u: n => gl.getUniformLocation(prog, n) };
+  glState.r = glState.u('r'); glState.t = glState.u('t'); glState.hue = glState.u('hue'); glState.b = glState.u('b');
+}
+function drawPlasma(W, H, t) {
+  if (!glState) initGL();
+  if (glState.failed) { $('hint').style.display = 'grid'; $('hint').textContent = 'WebGL is not available in this browser'; return; }
+  const { gl } = glState;
+  gl.viewport(0, 0, glc.width, glc.height);
+  gl.uniform2f(glState.r, glc.width, glc.height);
+  gl.uniform1f(glState.t, t / 1000);
+  gl.uniform1f(glState.hue, hueDrift / 360);
+  gl.uniform1fv(glState.b, bands);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+/* ---------- main loop ---------- */
+const MODES = { psy: drawPsy, bars: drawBars, wave: drawWave, radial: drawRadial, spectro: drawSpectro,
+                lissajous: drawLissajous, particles: drawParticles, terrain: drawTerrain,
+                plasma: drawPlasma, flash: drawFlash };
+function frame(t) {
+  requestAnimationFrame(frame);
+  if (!analyser) return;
+  analyse(t);
+  MODES[$('mode').value](canvas.width, canvas.height, t);
+}
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
