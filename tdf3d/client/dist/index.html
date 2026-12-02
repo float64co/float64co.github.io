@@ -30,7 +30,18 @@
     #radio-track { font-size: 24px; font-weight: bold; }
     #crosshair { position: fixed; top: 50%; left: 50%; width: 4px; height: 4px; margin: -2px; background: #fff; box-shadow: 0 0 0 1px #000; pointer-events: none; }
     #crosshair[hidden] { display: none; }
-    #menu { position: fixed; inset: 0; z-index: 6; display: grid; place-content: center; text-align: center; background: #000a; cursor: pointer; }
+    #menu { position: fixed; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; gap: 56px; text-align: center; background: #000a; cursor: pointer; }
+    #menu-music { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 12px; background: #0008; cursor: default; }
+    #menu-music label { letter-spacing: .15em; font-size: 12px; text-transform: uppercase; }
+    /* A thin white bar, filled up to the level (--fill, set from main.js), and a round white handle. */
+    #music-volume { -webkit-appearance: none; appearance: none; writing-mode: vertical-lr; direction: rtl; inline-size: 150px; block-size: 20px; margin: 0; padding: 0; background: transparent; cursor: pointer; accent-color: #fff; --fill: 0%; }
+    #music-volume:focus { outline: none; }
+    #music-volume::-webkit-slider-runnable-track { inline-size: 100%; block-size: 3px; border-radius: 2px; background: linear-gradient(to top, #fff var(--fill), #fff4 var(--fill)); }
+    #music-volume::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; inline-size: 14px; block-size: 14px; margin-left: -5.5px; border: 0; border-radius: 50%; background: #fff; }
+    #music-volume::-moz-range-track { block-size: 3px; border-radius: 2px; background: #fff4; }
+    #music-volume::-moz-range-progress { block-size: 3px; border-radius: 2px; background: #fff; }
+    #music-volume::-moz-range-thumb { inline-size: 14px; block-size: 14px; border: 0; border-radius: 50%; background: #fff; }
+    #music-level { font-size: 12px; min-width: 4ch; }
     #menu[hidden] { display: none; }
     #menu h1 { margin: 0 0 8px; letter-spacing: .3em; }
     #console { position: fixed; inset: 0 0 auto 0; height: 60vh; display: flex; flex-direction: column; background: #000d; }
@@ -43,7 +54,7 @@
     #console li span:last-child { color: #bbb; }
     #console input { padding: 8px 12px; font: inherit; color: inherit; background: #222; border: 0; outline: 0; }
   </style>
-  <script type="module" crossorigin src="./assets/index-Sv361IKM.js"></script>
+  <script type="module" crossorigin src="./assets/index-BWsc0Rlb.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/london-data-CW7V5dqy.js">
   <link rel="stylesheet" crossorigin href="./assets/index-B8szfZ6S.css">
 </head>
@@ -58,6 +69,7 @@
   <div id="perf-box"><canvas id="perf-chart" hidden></canvas><pre id="perf" hidden></pre></div>
   <div id="crosshair" hidden></div>
   <div id="menu" hidden>
+    <div id="menu-body">
     <h1>TOUR DE FORCE</h1>
     <p><b>Click to play</b></p>
     <p>WASD or arrows move · Mouse look · Shift run · Space brake<br>
@@ -65,6 +77,12 @@
        Wheel switch weapon · LMB fire/punch · RMB detonate C4 · R reload<br>
        N next track · B station · M radio · ` console · Esc pause</p>
     <p id="credit"></p>
+    </div>
+    <div id="menu-music">
+      <label for="music-volume">Music</label>
+      <input id="music-volume" type="range" min="0" max="100" step="1" value="0" aria-label="music volume">
+      <span id="music-level">off</span>
+    </div>
   </div>
   <div id="console" hidden><pre></pre><ul hidden></ul><input aria-label="console command" autocomplete="off" spellcheck="false"></div>
 </body>

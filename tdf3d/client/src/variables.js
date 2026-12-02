@@ -55,7 +55,10 @@ export function createVariables({ garage, view, fps, traffic, clock, perf, resol
         return true;
       },
     },
-    var_volume: ranged('music volume', 0, 1, () => radio.volume, (n) => { radio.volume = n; }),
+    var_volume: ranged('music volume; 0 is off', 0, 1, () => radio.volume, (n) => {
+      radio.volume = n;
+      radio.on = n > 0;
+    }),
     var_perf: {
       help: '1: info box, frame rate and where each frame goes; 2: also a chart (0|1|2)',
       get: () => perf.level(),

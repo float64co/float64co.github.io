@@ -38,6 +38,7 @@ export class Destruction {
     this.onRemove = () => {};
     this.onDamage = () => {};
     this.touched = new Set(); // buildings whose support has to be worked out again
+    this.blame = false;       // whether what is being broken now is the player's doing
     this.age = 0;
   }
 
@@ -195,7 +196,11 @@ export class Destruction {
   }
 
   // damage falls off with distance; speed is how fast the nearest pieces leave.
-  explode(point, radius, damage, speed) {
+  // blame: it is the player's doing, and so is whatever it sends flying. Returns
+  // { hit, broken, loosed }: blocks struck, blocks destroyed, and blocks that are
+  // now falling.
+  explode(point, radius, damage, speed, blame = false) {
+    this.blame = blame;
     const dirty = new Set();
     const removedAt = [];
     const hit = [];
@@ -204,21 +209,27 @@ export class Destruction {
       const d = this.distance(c, point);
       if (d < radius) hit.push([c, d]);
     }
+    let broken = 0;
     for (const [c, d] of hit) {
       c.hp -= damage * (1 - d / radius);
       this.hurt(c);
-      if (c.hp <= 0) this.shatter(c, dirty, removedAt);
-      else if (c.hp < c.maxHp * 0.5) this.cut(c, dirty);
+      if (c.hp <= 0) {
+        this.shatter(c, dirty, removedAt);
+        broken++;
+      } else if (c.hp < c.maxHp * 0.5) this.cut(c, dirty);
     }
-    this.settle(dirty, removedAt);
+    const loosed = this.settle(dirty, removedAt);
     this.wake([point], radius + 3);
     this.push(point, radius * 1.8, speed);
-    return hit.length;
+    this.blame = false;
+    return { hit: hit.length, broken, loosed };
   }
 
-  // Single-chunk damage, used by bullets.
-  hit(c, damage, point, direction, speed = 0) {
-    if (c.removed) return;
+  // Single-chunk damage, used by bullets. Returns { broken, loosed }.
+  hit(c, damage, point, direction, speed = 0, blame = false) {
+    const result = { broken: false, loosed: 0 };
+    if (c.removed) return result;
+    this.blame = blame;
     const dirty = new Set();
     const removedAt = [];
     c.hp -= damage;
@@ -227,10 +238,16 @@ export class Destruction {
       const body = c.cluster.body;
       body.applyImpulseAtPoint(direction.clone().multiplyScalar(body.mass() * speed), point, true);
     }
-    if (c.hp > 0) return;
+    if (c.hp > 0) {
+      this.blame = false;
+      return result;
+    }
     this.shatter(c, dirty, removedAt);
-    this.settle(dirty, removedAt);
+    result.broken = true;
+    result.loosed = this.settle(dirty, removedAt);
     this.wake(removedAt, 2);
+    this.blame = false;
+    return result;
   }
 
   hurt(c) {
@@ -291,7 +308,12 @@ export class Destruction {
       dirty.add(cluster);
     } else removedAt.push(pos.clone());
     this.onRemove(c);
-    if (!c.fragment) this.spawnFragments(c, pos, quat, velocity);
+    if (!c.fragment) {
+      const was = this.blame;
+      this.blame ||= Boolean(cluster?.blame);
+      this.spawnFragments(c, pos, quat, velocity);
+      this.blame = was;
+    }
   }
 
   spawnFragments(c, pos, quat, velocity) {
@@ -337,7 +359,7 @@ export class Destruction {
     // How far from its middle any of it reaches.
     const radius = Math.max(...chunks.map((c, i) => poses[i][0].distanceTo(centre) + c.half.length()));
     const cluster = {
-      body, chunks: new Set(chunks), age: this.age++, radius,
+      body, chunks: new Set(chunks), age: this.age++, radius, blame: this.blame,
       velocity: new Vector3().copy(linvel ?? { x: 0, y: 0, z: 0 }),
     };
     chunks.forEach((c, i) => {
@@ -432,7 +454,9 @@ export class Destruction {
     const held = this.supported(touched);
     const loose = new Set();
     for (const b of touched) for (const c of b.statics) if (!held.has(c)) loose.add(c);
+    let loosed = 0;
     for (const group of this.components(loose)) {
+      loosed += group.length;
       // Sever from whatever is still standing before it falls.
       for (const c of group) {
         for (const n of c.links) {
@@ -448,6 +472,7 @@ export class Destruction {
     for (const cluster of dirty) this.split(cluster);
     this.wake(removedAt, 1);
     this.enforceBudget();
+    return loosed;
   }
 
   split(cluster) {
@@ -475,7 +500,10 @@ export class Destruction {
     }
     for (const c of cluster.chunks) c.cluster = null;
     this.removeCluster(cluster, false);
+    const was = this.blame;
+    this.blame = cluster.blame;
     for (const [g, v] of parts) this.spawnCluster(g, v, angvel);
+    this.blame = was;
   }
 
   // dispose: whether the chunks go too, or are about to join another cluster.
@@ -528,9 +556,12 @@ export class Destruction {
       }
     }
     if (dirty.size) {
+      const was = this.blame;
+      this.blame = [...dirty].some((c) => c.blame);
       for (const cluster of dirty) this.split(cluster);
       this.settle(new Set(), []);
       this.enforceBudget();
+      this.blame = was;
     }
   }
 

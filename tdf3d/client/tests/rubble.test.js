@@ -329,3 +329,124 @@ test('the windows of a piece of building go with it, not over it', () => {
     assert.ok(at.distanceTo(now) < 3, 'a fragment is not where it broke off');
   }
 });
+
+// A game with a building to break, an empty bit of road, and a crowd.
+function scene(police = false) {
+  const physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  physics.timestep = DT;
+  const sc = new THREE.Scene();
+  const world = grid.build(sc, physics);
+  const traffic = createTraffic(sc, physics, 5, grid);
+  traffic.set('cars', false);
+  traffic.police.settings.enabled = police;
+  const garage = createGarage(sc, physics, grid.start, 'car', () => {}, grid.roadSpot);
+  const rubble = createRubble(sc, physics, world.buildings, world.chunkMaterial);
+  traffic.attach(rubble);
+  rubble.on = true;
+  rubble.radius = 80;
+  const run = (seconds) => {
+    for (let i = 0; i < Math.round(seconds * 60); i++) {
+      garage.drive({ throttle: 0, steer: 0, strafe: 0, turn: 0, brake: true }, DT);
+      world.update([garage.current.body.translation()]);
+      rubble.update(garage.current.body.translation());
+      traffic.update(garage, DT);
+      physics.step();
+      rubble.step(DT);
+      traffic.takeDamage();
+    }
+  };
+  run(8);
+  garage.toggle();
+  run(1);
+  return { physics, traffic, garage, rubble, run, world };
+}
+
+test('breaking a building is a crime, more for bringing a lot of it down', () => {
+  const { traffic, garage, rubble, physics } = scene();
+  assert.equal(traffic.wanted.level, 0);
+  // A blast in the open breaks nothing.
+  const p = garage.current.body.translation();
+  traffic.explode(garage, new THREE.Vector3(p.x, 40, p.z), ROCKET);
+  assert.equal(traffic.wanted.level, 0, 'a blast in thin air');
+  // A bullet that only chips it, and one that breaks a block.
+  const [building] = [...rubble.destruction.buildings].sort((a, b) => b.statics.size - a.statics.size);
+  const wall = [...building.statics].filter((c) => c.anchored)[0];
+  const solid = (c) => {
+    physics.step();
+    const from = { x: c.pos.x, y: c.pos.y, z: c.pos.z - 30 };
+    const found = physics.castRay(new RAPIER.Ray(from, { x: 0, y: 0, z: 1 }), 80, true);
+    return { from, found };
+  };
+  const shot = solid(wall);
+  const chunk = rubble.chunkOf(shot.found.collider);
+  traffic.shoot(shot.from, { x: 0, y: 0, z: 1 }, shot.found.timeOfImpact, shot.found.collider, 1);
+  const chipped = traffic.wanted.level;
+  chunk.hp = 1;
+  traffic.shoot(shot.from, { x: 0, y: 0, z: 1 }, shot.found.timeOfImpact, shot.found.collider, 25);
+  assert.ok(chunk.removed);
+  // Each is on top of the gunfire itself, which is one star.
+  assert.ok(traffic.wanted.level >= chipped);
+  // A blast that brings the building down.
+  traffic.wanted.clear();
+  const low = [...building.statics].filter((c) => c.anchored);
+  const middle = low[Math.floor(low.length / 2)];
+  traffic.explode(garage, new THREE.Vector3(middle.pos.x, 2, middle.pos.z), { radius: 30, damage: 2000, push: 14 });
+  assert.ok(traffic.wanted.level >= 2, `${traffic.wanted.level} stars for flattening a building`);
+});
+
+test('a small blast at a building is one crime; the same blast at nothing is none', () => {
+  for (const nothing of [true, false]) {
+    const { traffic, garage, rubble } = scene();
+    const [building] = [...rubble.destruction.buildings];
+    const hole = [...building.statics].find((c) => c.anchored);
+    const at = nothing ? new THREE.Vector3(hole.pos.x, 600, hole.pos.z) : new THREE.Vector3(hole.pos.x, hole.pos.y, hole.pos.z);
+    traffic.explode(garage, at, { radius: 3, damage: 500, push: 10 });
+    assert.equal(traffic.wanted.level > 0, !nothing);
+  }
+});
+
+test('people killed by what you brought down count against you; others do not', () => {
+  for (const blame of [true, false]) {
+    const { traffic, garage, rubble, run } = scene();
+    const crowd = traffic.sim.peds.filter((p) => Math.hypot(p.x - garage.current.body.translation().x,
+      p.z - garage.current.body.translation().z) < 40).slice(0, 8);
+    assert.ok(crowd.length >= 3);
+    rubble.destruction.blame = blame;
+    for (const ped of crowd) {
+      const building = rubble.destruction.addBuilding({}, [
+        { x: ped.x + ped.hx * 0.7, y: 3.5, z: ped.z + ped.hz * 0.7, sx: 4, sy: 4, sz: 4, material: 'brick' },
+      ], 0x888888);
+      rubble.destruction.spawnCluster([...building.statics]);
+    }
+    rubble.destruction.blame = false;
+    traffic.wanted.clear();
+    run(3);
+    assert.ok(traffic.sim.fallen.length > 0, 'nobody was hit');
+    assert.equal(traffic.wanted.level > 0, blame, blame ? 'no crime for the dead' : 'a crime nobody committed');
+  }
+});
+
+test('blame goes with the pieces as they split and break further', () => {
+  const physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  physics.timestep = DT;
+  ground(physics);
+  const d = new Destruction(physics);
+  const building = d.addBuilding({}, voxelize(house), 0x9c4a36);
+  const point = new THREE.Vector3(0, 1.5, 4.5);
+  const result = d.explode(point, 5, 400, 12, true);
+  assert.ok(result.broken > 0 && result.loosed > 0, JSON.stringify(result));
+  assert.ok(d.clusters.size > 0);
+  assert.ok([...d.clusters].every((c) => c.blame), 'something fell that was not blamed');
+  assert.ok(!d.blame, 'blame left on');
+  for (let i = 0; i < 240; i++) {
+    physics.step();
+    d.update(DT);
+  }
+  assert.ok([...d.clusters].every((c) => c.blame), 'splitting lost it');
+  assert.ok(building.damaged);
+  // The same, not by the player.
+  const other = new Destruction(physics);
+  other.addBuilding({}, voxelize({ ring: [[20, -4], [32, -4], [32, 4], [20, 4]], height: 9 }), 0x9c4a36);
+  other.explode(new THREE.Vector3(26, 1.5, 4.5), 5, 400, 12);
+  assert.ok([...other.clusters].every((c) => !c.blame));
+});

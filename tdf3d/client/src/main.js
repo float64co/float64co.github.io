@@ -26,6 +26,7 @@ import { createHeadlights } from './headlights.js';
 import { PLAYER_HP } from './weapons.js';
 
 const STEP = 1 / 60;
+const USUAL_MUSIC = 0.6; // volume M brings music up to from silence
 const hud = document.getElementById('hud');
 const wantedStars = document.getElementById('wanted');
 const ammoCount = document.getElementById('ammo');
@@ -87,6 +88,9 @@ const fps = createFps(document.getElementById('fps'));
 // No sound where there is nothing to play it with.
 const radio = createRadio(globalThis.Audio ? new Audio()
   : { paused: true, play() {}, pause() {}, addEventListener() {} });
+// Music starts off; the pause menu's slider (or var_volume) turns it up.
+radio.volume = 0;
+radio.on = false;
 fetch('music/tracks.json').then((reply) => reply.json()).then((list) => radio.load(list)).catch(() => {});
 const perf = createPerf(document.getElementById('perf'), renderer, undefined,
   createPerfChart(document.getElementById('perf-chart')));
@@ -125,6 +129,22 @@ const menu = document.getElementById('menu');
 // The map's data must be credited, and the info box is usually hidden.
 document.getElementById('credit').textContent = map.credit ?? '';
 const paused = () => document.pointerLockElement !== canvas && !(borrowed && devConsole.isOpen());
+// The music slider in the pause menu: nothing is off, anything else plays in vehicles.
+const musicSlider = document.getElementById('music-volume');
+const musicLevel = document.getElementById('music-level');
+const showMusic = () => {
+  const percent = Math.round(radio.on ? radio.volume * 100 : 0);
+  if (Number(musicSlider.value) !== percent) musicSlider.value = percent;
+  musicSlider.style.setProperty?.('--fill', `${percent}%`);
+  musicLevel.textContent = percent ? `${percent}%` : 'off';
+};
+musicSlider.addEventListener('input', () => {
+  radio.volume = Number(musicSlider.value) / 100;
+  radio.on = radio.volume > 0;
+  showMusic();
+});
+// Not a click on the game: it must not take the mouse.
+document.getElementById('menu-music').addEventListener('click', (e) => e.stopPropagation());
 const devConsole = createConsole(
   createCommands({ garage, half: map.half }), createVariables({ garage, view, fps, traffic, clock, perf, resolution, radio, lighting, rubble }), (open) => {
   keys.clear();
@@ -192,7 +212,14 @@ addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyN' && !e.repeat && !walking()) radio.next();
   if (e.code === 'KeyB' && !e.repeat && !walking()) radio.nextStation();
-  if (e.code === 'KeyM' && !e.repeat) radio.on = !radio.on;
+  if (e.code === 'KeyM' && !e.repeat) {
+    // From silence, M brings the music up to a usual level.
+    if (radio.on) radio.on = false;
+    else {
+      if (!radio.volume) radio.volume = USUAL_MUSIC;
+      radio.on = true;
+    }
+  }
   if (e.code === 'KeyF' && !e.repeat && !garage.current.down && !ending.active) {
     notice = carjack(garage, traffic) ? '' : garage.toggle() ?? '';
     noticeUntil = performance.now() + 2000;
@@ -208,11 +235,14 @@ let pending = 0;
 const intro = createIntro();
 let warmed = false; // the first frame of the game is drawn behind the intro
 
+let rawLast = performance.now();
 renderer.setAnimationLoop((now) => {
   fps.frame(now);
   perf.frame();
   let frame = Math.min((now - last) / 1000, 0.1);
   last = now;
+  const sincePrevious = now - rawLast;
+  rawLast = now;
   if (intro && !intro.done) {
     intro.frame(frame);
     // Until the game can be seen through it, leave the machine to the intro.
@@ -221,7 +251,11 @@ renderer.setAnimationLoop((now) => {
     frame = 0; // the world waits until the intro is over
   }
   const stopped = paused();
+  clock.hold(stopped); // no sunset while paused
+  // What was on the screen stays for as long as the game was stopped.
+  if (stopped) noticeUntil += sincePrevious;
   // Not over the intro, or over the console.
+  if (!menu.hidden) showMusic();
   menu.hidden = !stopped || devConsole.isOpen() || Boolean(intro && !intro.done);
   if (stopped) {
     frame = 0;
@@ -265,7 +299,7 @@ renderer.setAnimationLoop((now) => {
   const armed = Boolean(combat.arsenal.weapon.magazine);
   combat.update(frame, walking(), chase.firstPerson);
   chase.update(vehicle, frame, armed, held('KeyC') === 1);
-  combat.ordnance.shake(camera);
+  if (!stopped) combat.ordnance.shake(camera);
   if (!canShoot()) trigger = false;
   else if (trigger && combat.arsenal.weapon.auto) shoot();
   crosshair.hidden = !(walking() && armed) || keys.has('KeyC');
@@ -284,7 +318,7 @@ renderer.setAnimationLoop((now) => {
   world.setNight(night);
   headlights.update(vehicle, night);
   rubble.draw();
-  perf.time('prepare drawing', () => traffic.draw(position, night));
+  perf.time('prepare drawing', () => traffic.draw(position, night, frame));
   perf.render(() => renderer.render(scene, camera));
   const altitude = height > 3 ? `   alt ${Math.round(height)} m` : '';
   const { weapon, ammo, reloading } = combat.arsenal;

@@ -159,7 +159,7 @@ export function createRubble(scene, physics, buildings, material) {
         if (body.isSleeping()) continue;
         const v = body.linvel();
         const speed = Math.hypot(v.x, v.y, v.z);
-        if (speed > DANGEROUS) fast.push({ cluster, v, speed, mass: body.mass(), at: body.translation() });
+        if (speed > DANGEROUS) fast.push({ cluster, v, speed, mass: body.mass(), at: body.translation(), blame: cluster.blame });
       }
     },
     // Debris that is going fast enough to hurt, as far as it is known.
@@ -187,7 +187,7 @@ export function createRubble(scene, physics, buildings, material) {
           // falling straight down still throws them.
           const away = Math.hypot(target.x - at.x, target.z - at.z) || 1;
           best = {
-            target, amount,
+            target, amount, blame: piece.blame,
             vx: piece.v.x * 0.5 + ((target.x - at.x) / away) * 3,
             vz: piece.v.z * 0.5 + ((target.z - at.z) / away) * 3,
           };

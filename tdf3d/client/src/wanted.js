@@ -15,6 +15,9 @@ export const CRIMES = {
   jackPolice: 60,
   squadKill: 60,   // one of your friends killed someone
   shootPolice: 60,
+  vandalism: 8,    // broke a block off a building with a shot
+  demolish: 30,    // a blast broke or brought down part of a building
+  collapse: 60,    // and a lot of it
 };
 
 // Seconds out of sight before the police give up.

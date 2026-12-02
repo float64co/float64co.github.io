@@ -36,6 +36,7 @@ const FOOTPRINT = {
 const WHEELS = [[-0.9, 1.4], [0.9, 1.4], [-0.9, -1.4], [0.9, -1.4]]; // across, along
 const DARK = 0x222222; // a light that has been knocked down
 const SELF = 0.4;      // share of an explosion's damage that the player takes
+const BIG = 30;        // blocks brought down at once that make a collapse
 
 export function createTraffic(scene, physics, seed, map = gridMap()) {
   const sim = map.sim(seed);
@@ -91,6 +92,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
   let damage = 0; // done to the player and not yet collected
   let gangSeen = false;
   let drawnAt = null;
+  let drawTime = 0; // game seconds drawn so far
 
   // Where the rest of the player is while they lie on the ground.
   function sprawl(current) {
@@ -789,8 +791,11 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
     // A building that can be broken.
     const chunk = rubble?.chunkOf(collider);
     if (chunk) {
-      rubble.destruction.hit(chunk, amount, new THREE.Vector3(from.x + dir.x * reach, from.y + dir.y * reach, from.z + dir.z * reach),
-        new THREE.Vector3(dir.x, dir.y, dir.z), 3);
+      const broke = rubble.destruction.hit(chunk, amount,
+        new THREE.Vector3(from.x + dir.x * reach, from.y + dir.y * reach, from.z + dir.z * reach),
+        new THREE.Vector3(dir.x, dir.y, dir.z), 3, true);
+      if (broke.broken) wanted.report('vandalism');
+      if (broke.loosed >= BIG) wanted.report('collapse');
       return { hp: undefined, distance: reach };
     }
     const member = gang.shoot(collider, from.y + dir.y * reach, amount, dir.x * 2, dir.z * 2);
@@ -839,15 +844,18 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
     const down = [];
     for (const ped of sim.peds) {
       at(ped, ped.x, ped.z, 0, (hit) => {
-        sim.damage(ped, hit.amount, { vx: hit.vx, vz: hit.vz });
+        const hp = sim.damage(ped, hit.amount, { vx: hit.vx, vz: hit.vz });
+        if (hit.blame) wanted.report(hp ? 'hurt' : 'kill');
         // The simulation knocks over whoever a fast thing is beside.
         down.push({ x: ped.x, z: ped.z, r: 0.4, speed: Math.max(3, Math.hypot(hit.vx, hit.vz)), vehicle: true,
           hx: 0, hz: 1, halfL: 0.4, halfW: 0.4, vx: hit.vx, vz: hit.vz });
       });
     }
-    for (const actor of [...police.officers(), ...gang.afoot()]) {
+    const officers = new Set(police.officers());
+    for (const actor of [...officers, ...gang.afoot()]) {
       if (actor.down) continue;
       at(actor, actor.x, actor.z, actor.altitude ?? 0, (hit) => {
+        if (hit.blame) wanted.report(officers.has(actor) ? 'shootPolice' : actor.hp > hit.amount ? 'hurt' : 'kill');
         if (actor.hurt(hit.amount, hit.vx, hit.vz) > 0) actor.knock(hit.vx, hit.vz);
       });
     }
@@ -964,7 +972,9 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
       if (hit.strength > 0.2 && !current.down) current.knock(hit.vx, hit.vz);
     });
     // Walls take what they shelter from.
-    rubble?.destruction.explode(new THREE.Vector3(point.x, point.y, point.z), radius, most, push);
+    const broke = rubble?.destruction.explode(new THREE.Vector3(point.x, point.y, point.z), radius, most, push, true);
+    if (broke && broke.broken + broke.loosed > 0) wanted.report('demolish');
+    if (broke && broke.loosed >= BIG) wanted.report('collapse');
   }
 
   return {
@@ -1158,16 +1168,20 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
       syncRagdolls();
     },
     smoke,
+    trailsClock: () => drawTime, // game seconds drawn so far, for tests
     trails,
     effects,
     crumpled,
     busDamage: hurtBuses,
     dentedBuses,
     air,
-    // Call once per rendered frame.
-    draw(focus, night = false) {
+    // Call once per rendered frame. elapsed: game seconds since the last, which is
+    // nothing while paused. Without it, the time on the clock.
+    draw(focus, night = false, elapsed = undefined) {
       const now = performance.now();
-      const frame = drawnAt === null ? 0 : Math.min(0.1, (now - drawnAt) / 1000);
+      const frame = elapsed !== undefined ? Math.min(0.1, elapsed)
+        : drawnAt === null ? 0 : Math.min(0.1, (now - drawnAt) / 1000);
+      drawTime += frame;
       police.draw(frame, night);
       squad.draw();
       gang.draw();
@@ -1182,7 +1196,7 @@ export function createTraffic(scene, physics, seed, map = gridMap()) {
         }),
         ...air.wheels(focus),
       ];
-      trails.draw(now / 1000, sparking);
+      trails.draw(elapsed !== undefined ? drawTime : now / 1000, sparking);
       let riding = 0; // buses drawn
       sim.cars.forEach((car, n) => {
         rotation.setFromAxisAngle(up, Math.atan2(car.hx, car.hz));

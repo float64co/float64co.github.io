@@ -28,7 +28,8 @@ test('the game starts, runs frames and handles getting out, switching and firing
     location: { search: '?map=square' }, // London has its own test
     Audio: class {
       paused = true;
-      play() { this.paused = false; return Promise.resolve(); }
+      constructor() { globalThis.lastAudio = this; }
+    play() { this.paused = false; return Promise.resolve(); }
       pause() { this.paused = true; }
       addEventListener() {}
     },
@@ -87,10 +88,29 @@ test('the game starts, runs frames and handles getting out, switching and firing
   frames(60);
   assert.ok(menu().hidden);
   assert.match(hud(), /HP 100[\s\S]*car/);
+  // The music is off to begin with, and the pause menu's slider turns it on.
+  assert.ok(page.get('radio').hidden, 'music playing with the slider at nothing');
+  frames(1);
+  assert.equal(Number(page.get('music-volume').value), 0);
+  assert.equal(page.get('music-level').textContent, 'off');
   assert.ok(page.get('hud').hidden, 'the info box needs var_perf=1');
   assert.ok(!page.get('hp').hidden);
   assert.equal(String(page.get('hp').textContent), '100');
-  assert.ok(!page.get('radio').hidden);
+  // Raising it starts the music for vehicles, and the slider says how loud.
+  const slider = page.get('music-volume');
+  slider.value = 40;
+  send(slider.listeners, 'input');
+  frames(2);
+  assert.ok(!page.get('radio').hidden, 'the slider did not start the music');
+  assert.equal(page.get('music-level').textContent, '40%');
+  assert.equal(globalThis.lastAudio?.volume ?? 0.4, 0.4);
+  // Clicking the slider is not a click on the game.
+  let taken = 0;
+  canvas.requestPointerLock = () => { taken++; };
+  document.pointerLockElement = null;
+  send(page.get('menu-music').listeners, 'click', { stopPropagation() { taken = -100; } });
+  assert.equal(taken, -100, 'the click was let through to the menu');
+  document.pointerLockElement = canvas;
   assert.equal(page.get('radio-station').textContent, 'Amen FM');
   assert.equal(page.get('radio-track').textContent, '♪ Night City');
   assert.doesNotMatch(hud(), /Night City|Amen FM/);
