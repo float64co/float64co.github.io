@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Earth – Day / Night</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font: 13px system-ui, sans-serif; color: #cde; }
+  canvas { display: block; }
+  #ui { position: fixed; left: 16px; top: 16px; background: rgba(10,15,25,.7); padding: 10px 14px;
+        border-radius: 8px; backdrop-filter: blur(6px); display: flex; gap: 12px; align-items: center; }
+  #ui input[type=range] { width: 260px; }
+  #ui button { background: #234; color: #cde; border: 1px solid #456; border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+  #ui button:hover { background: #345; }
+  #info { min-width: 120px; opacity: .7; font-variant-numeric: tabular-nums; }
+  #attr { position: fixed; right: 8px; bottom: 6px; font-size: 11px; color: #9ab; opacity: .75; }
+  #time { min-width: 150px; font-variant-numeric: tabular-nums; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="ui">
+  <span id="time"></span>
+  <input id="slider" type="range" min="-720" max="720" step="1" value="0" title="Offset from now (minutes)">
+  <button id="live">Live</button>
+  <button id="play">Play ▶</button>
+  <label><input id="spin" type="checkbox"> auto-rotate</label>
+  <label><input id="cloudsToggle" type="checkbox"> clouds</label>
+  <span id="info"></span>
+</div>
+<div id="attr"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const TEX = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/planets/';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 1000);
+camera.position.set(0, 1.5, 4);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+const MIN_ALT = 2e-4, MAX_ALT = 11;      // altitude above the surface, in Earth radii (2e-4 ≈ 1.3 km)
+controls.enableZoom = false;             // zoom is handled below so it's exponential in *altitude*
+controls.enablePan = false;
+controls.minDistance = 1 + MIN_ALT;
+controls.maxDistance = 1 + MAX_ALT;
+controls.autoRotateSpeed = 0.6;
+
+// textures
+const loader = new THREE.TextureLoader();
+loader.setCrossOrigin('anonymous');
+const load = (f, srgb = true) => {
+  const t = loader.load(TEX + f);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+};
+const dayMap = load('earth_atmos_2048.jpg');
+const nightMap = load('earth_lights_2048.png');
+const specMap = load('earth_specular_2048.jpg', false);
+
+const sunDir = new THREE.Vector3(1, 0, 0);
+
+// Earth shader, shared by the base globe and the streamed imagery tiles.
+// Base globe: day/night/spec textures all use the sphere UVs.
+// Tiles (#define TILE): day imagery uses the tile's Mercator UVs, while night lights and
+// the specular mask are looked up from a per-vertex lon/lat UV (attribute geoUv).
+const EARTH_VS = /* glsl */`
+  varying vec2 vUv; varying vec2 vGeo; varying vec3 vN; varying vec3 vPos;
+  #ifdef TILE
+  attribute vec2 geoUv;
+  #endif
+  void main() {
+    vUv = uv;
+    #ifdef TILE
+    vGeo = geoUv;
+    #else
+    vGeo = uv;
+    #endif
+    vN = normalize(mat3(modelMatrix) * normal);
+    vPos = (modelMatrix * vec4(position, 1.0)).xyz;
+    gl_Position = projectionMatrix * viewMatrix * vec4(vPos, 1.0);
+  }`;
+const EARTH_FS = /* glsl */`
+  uniform sampler2D dayMap, nightMap, specMap, nightTile; uniform vec3 sunDir, nightXf; uniform float useNightTile, nightMix, opacity;
+  varying vec2 vUv; varying vec2 vGeo; varying vec3 vN; varying vec3 vPos;
+  void main() {
+    vec3 N = normalize(vN);
+    float d = dot(N, normalize(sunDir));               // = sin(sun elevation): civil dusk ~ -0.10, nautical ~ -0.21, astronomical ~ -0.31
+    vec3 day = texture2D(dayMap, vUv).rgb;
+
+    // direct sunlight, reddened close to the horizon
+    float k = smoothstep(-0.08, 0.14, d);
+    vec3 horizonTint = mix(vec3(1.0, 0.55, 0.30), vec3(1.0), smoothstep(0.0, 0.35, d));
+    vec3 sunLit = day * horizonTint * (0.15 + 0.95 * max(d, 0.0));
+
+    // night side: faint moonlight, plus blue "sky glow" that fades out through twilight
+    float twi = smoothstep(-0.32, -0.02, d);
+    vec3 ambient = day * (vec3(0.028, 0.042, 0.085) + vec3(0.10, 0.16, 0.30) * twi * 0.8);
+    vec3 col = mix(ambient, sunLit, k);
+
+    // warm sunrise / sunset band
+    float warm = smoothstep(-0.06, 0.03, d) * (1.0 - smoothstep(0.03, 0.28, d));
+    col += day * vec3(0.9, 0.35, 0.10) * warm * 0.35;
+
+    // city lights switch on gradually as the sun sets
+    #ifdef TILE
+    vec3 lights = texture2D(nightMap, vGeo).rgb;
+    if (useNightTile > 0.5) {
+      // Black Marble tiles aren't pure black: they carry a dim blue "earth glow" background (~8-12% grey)
+      // that would wash over the imagery, so cut that floor off and keep only the actual lights.
+      vec3 bm = texture2D(nightTile, (vUv + nightXf.xy) * nightXf.z).rgb;
+      lights = mix(lights, max(bm - 0.014, 0.0) * 1.05 * vec3(1.0, 0.82, 0.55), nightMix);   // fades 2K -> hi-res
+    }
+    #else
+    vec3 lights = texture2D(nightMap, vGeo).rgb;
+    #endif
+    col += lights * 1.6 * (1.0 - smoothstep(-0.20, 0.03, d));
+
+    // ocean sun glint
+    vec3 V = normalize(cameraPosition - vPos);
+    vec3 H = normalize(normalize(sunDir) + V);
+    float spec = pow(max(dot(N, H), 0.0), 60.0) * texture2D(specMap, vGeo).r * k;
+    col += vec3(0.8, 0.85, 1.0) * spec * 0.5;
+
+    gl_FragColor = vec4(col, opacity);
+    #include <colorspace_fragment>
+  }`;
+const makeEarthMaterial = (day, isTile) => new THREE.ShaderMaterial({
+  defines: isTile ? { TILE: '' } : {},
+  side: isTile ? THREE.DoubleSide : THREE.FrontSide,
+  uniforms: {
+    dayMap: { value: day }, nightMap: { value: nightMap }, specMap: { value: specMap }, sunDir: { value: sunDir },
+    nightTile: { value: nightMap }, nightXf: { value: new THREE.Vector3(0, 0, 1) }, useNightTile: { value: 0 }, nightMix: { value: 0 }, opacity: { value: 1 },
+  },
+  vertexShader: EARTH_VS, fragmentShader: EARTH_FS,
+});
+
+// Base globe (low-res fallback). Slightly smaller than the tile layer so tiles always win the depth test.
+const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), makeEarthMaterial(dayMap, false));
+earth.scale.setScalar(0.999);
+scene.add(earth);
+
+// Volumetric clouds: raymarched procedural shell between R1 and R2
+const CLOUD_R1 = 1.005, CLOUD_R2 = 1.05;
+const clouds = new THREE.Mesh(
+  new THREE.SphereGeometry(CLOUD_R2, 96, 48),
+  new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    uniforms: { sunDir: { value: sunDir }, time: { value: 0 }, zoom: { value: 0 }, R1: { value: CLOUD_R1 }, R2: { value: CLOUD_R2 } },
+    vertexShader: `varying vec3 vPos;
+      void main(){ vPos = (modelMatrix*vec4(position,1.0)).xyz;
+      gl_Position = projectionMatrix*viewMatrix*vec4(vPos,1.0); }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 sunDir; uniform float time, R1, R2, zoom;
+      varying vec3 vPos;
+      const int MAX_STEPS = 72;
+      const float SIGMA = 55.0;
+
+      float hash(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+      float noise(vec3 x){
+        vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
+        return mix(mix(mix(hash(i+vec3(0,0,0)), hash(i+vec3(1,0,0)), f.x),
+                       mix(hash(i+vec3(0,1,0)), hash(i+vec3(1,1,0)), f.x), f.y),
+                   mix(mix(hash(i+vec3(0,0,1)), hash(i+vec3(1,0,1)), f.x),
+                       mix(hash(i+vec3(0,1,1)), hash(i+vec3(1,1,1)), f.x), f.y), f.z);
+      }
+      float fbm3(vec3 p){ return 0.5*noise(p) + 0.25*noise(p*2.03) + 0.125*noise(p*4.01) + 0.0625*noise(p*8.1); }
+      float fbm2(vec3 p){
+        float v = 0.6*noise(p) + 0.3*noise(p*2.1) + 0.1*noise(p*4.3);
+        // extra fine octaves fade in as the camera gets closer
+        v += zoom * (0.12*noise(p*9.1) + 0.08*noise(p*19.7)) ;
+        return v / (1.0 + zoom * 0.2);
+      }
+
+      vec3 spin(vec3 p){ float a = time*0.004; float c = cos(a), s = sin(a); return vec3(c*p.x + s*p.z, p.y, -s*p.x + c*p.z); }
+
+      float density(vec3 p, bool detail){
+        float h = (length(p) - R1) / (R2 - R1);
+        if (h < 0.0 || h > 1.0) return 0.0;
+        vec3 q = spin(p);
+        float w = fbm3(normalize(q) * 3.0 + vec3(3.7));
+        w += zoom * 0.05 * (noise(normalize(q) * 40.0) - 0.5);   // finer coastline-of-cloud edges up close
+        float d = smoothstep(0.50, 0.70, w) * smoothstep(0.0, 0.15, h) * smoothstep(1.0, 0.5, h);
+        if (detail && d > 0.0) {
+          float n = fbm2(q * mix(16.0, 30.0, zoom));
+          d = clamp((d - 0.4 * (1.0 - n)) * 2.2, 0.0, 1.0);
+        }
+        return d;
+      }
+
+      // ray vs sphere centred at origin; returns (near, far) or (-1,-1)
+      vec2 sphere(vec3 ro, vec3 rd, float r){
+        float b = dot(ro, rd), c = dot(ro, ro) - r*r, h = b*b - c;
+        if (h < 0.0) return vec2(-1.0);
+        h = sqrt(h); return vec2(-b - h, -b + h);
+      }
+
+      void main(){
+        vec3 ro = cameraPosition, rd = normalize(vPos - cameraPosition);
+        vec3 sun = normalize(sunDir);
+        vec2 o = sphere(ro, rd, R2);
+        if (o.y < 0.0) discard;
+        float t0 = max(o.x, 0.0), t1 = o.y;
+        vec2 inner = sphere(ro, rd, R1 - 0.004);          // stop at the ground
+        if (inner.x > 0.0) t1 = min(t1, inner.x);
+        if (t1 <= t0) discard;
+
+        int steps = int(mix(28.0, float(MAX_STEPS), zoom));
+        float dt = (t1 - t0) / float(steps);
+        float t = t0 + dt * hash(vec3(gl_FragCoord.xy, 1.0));
+        float T = 1.0, g = 0.45, mu = dot(rd, sun);
+        float phase = mix(1.0, (1.0 - g*g) / pow(1.0 + g*g - 2.0*g*mu, 1.5) * 0.25, 0.6);
+        vec3 acc = vec3(0.0);
+
+        for (int i = 0; i < MAX_STEPS; i++) {
+          if (i >= steps) break;
+          vec3 p = ro + rd * t; t += dt;
+          float d = density(p, true);
+          if (d < 0.01) continue;
+          // light march toward sun
+          float ld = 0.0;
+          for (int j = 1; j <= 3; j++) ld += density(p + sun * (0.012 * float(j)), false);
+          float lightT = exp(-ld * SIGMA * 0.012);
+          float sunVis = smoothstep(-0.08, 0.22, dot(normalize(p), sun));
+          vec3 sunCol = mix(vec3(1.0, 0.55, 0.3), vec3(1.0, 0.97, 0.92), smoothstep(0.0, 0.35, dot(normalize(p), sun)));
+          vec3 col = sunCol * sunVis * (0.15 + 1.5 * lightT * phase) + vec3(0.02, 0.03, 0.05) + vec3(0.06,0.09,0.14) * sunVis;
+          float tau = d * dt * SIGMA;
+          float a = 1.0 - exp(-tau);
+          acc += T * a * col;
+          T *= 1.0 - a;
+          if (T < 0.02) break;
+        }
+        gl_FragColor = vec4(acc, 1.0 - T);
+        #include <colorspace_fragment>
+      }`
+  })
+);
+scene.add(clouds);
+
+// Atmosphere glow (fresnel, brighter on the sunlit side)
+const atmo = new THREE.Mesh(
+  new THREE.SphereGeometry(1.06, 96, 48),
+  new THREE.ShaderMaterial({
+    transparent: true, side: THREE.BackSide, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { sunDir: { value: sunDir } },
+    vertexShader: `varying vec3 vN; varying vec3 vPos;
+      void main(){ vN = normalize(mat3(modelMatrix)*normal); vPos=(modelMatrix*vec4(position,1.0)).xyz;
+      gl_Position = projectionMatrix*viewMatrix*vec4(vPos,1.0); }`,
+    fragmentShader: `uniform vec3 sunDir; varying vec3 vN; varying vec3 vPos;
+      void main(){
+        vec3 V = normalize(cameraPosition - vPos);
+        float rim = pow(clamp(0.75 + dot(-normalize(vN), V) * 0.75, 0.0, 1.0), 3.0);
+        float sun = smoothstep(-0.4, 0.5, dot(normalize(vPos), normalize(sunDir)));
+        gl_FragColor = vec4(vec3(0.25, 0.55, 1.0) * rim * (0.15 + sun), rim);
+        #include <colorspace_fragment>
+      }`
+  })
+);
+scene.add(atmo);
+
+// Stars
+{
+  const n = 4000, p = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const v = new THREE.Vector3().randomDirection().multiplyScalar(200 + Math.random() * 100);
+    p.set([v.x, v.y, v.z], i * 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.8, sizeAttenuation: false })));
+}
+
+// Geometry LOD: re-tessellate the spheres as the camera gets closer
+const LODS = [[48, 24, 3.5], [96, 48, 1.8], [192, 96, 0.9], [384, 192, 0.45], [768, 384, 0]]; // [w, h, min altitude]
+const lodCache = new Map();
+const sphereGeo = (r, lvl) => {
+  const key = r + ':' + lvl;
+  if (!lodCache.has(key)) lodCache.set(key, new THREE.SphereGeometry(r, LODS[lvl][0], LODS[lvl][1]));
+  return lodCache.get(key);
+};
+const lodMeshes = [[earth, 1], [clouds, CLOUD_R2], [atmo, 1.06]];
+let curLod = -1;
+function updateLod(altitude) {
+  let lvl = LODS.findIndex(l => altitude >= l[2]);
+  if (lvl === curLod) return;
+  curLod = lvl;
+  for (const [m, r] of lodMeshes) m.geometry = sphereGeo(r, lvl);
+}
+
+// ---------------------------------------------------------------------------
+// Streaming imagery tiles (Web Mercator "slippy map" quadtree draped on the globe)
+// ---------------------------------------------------------------------------
+const TILE_SOURCE = {
+  url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+  maxZ: 17,
+  attribution: 'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+};
+const MIN_TILE_Z = 3;      // coarser than this, the base globe texture is used
+const REFINE_PX = 512;     // split a tile when it covers more than this many screen px (tiles are 256px)
+const FADE_MS = 300;       // cross-fade when a sharper tile appears
+const PREFETCH = 0.5;      // start loading children when a tile reaches this fraction of REFINE_PX
+const MAX_INFLIGHT = 12, MAX_TILES = 500, KEEP_TILES = 350;
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+// High-res night lights: NASA Black Marble tiles (max zoom 8). Day tiles deeper than that reuse a
+// sub-rectangle of their zoom-8 ancestor. Until a night tile arrives the 2K base texture is used.
+const NIGHT_SOURCE = {
+  url: (z, x, y) => `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/GoogleMapsCompatible_Level8/${z}/${y}/${x}.png`,
+  maxZ: 8,
+  attribution: 'Night lights: NASA Earth Observatory / GIBS (VIIRS Black Marble)',
+};
+const nightCache = new Map();
+let nightInflight = 0;
+function applyNight(mat, tex, fade) {
+  mat.uniforms.nightTile.value = tex; mat.uniforms.useNightTile.value = 1;
+  mat.uniforms.nightMix.value = fade ? 0 : 1;                   // fade from the 2K lights if it arrives late
+  mat.userData.nightStart = fade ? performance.now() : 0;
+}
+function attachNight(n) {
+  const z = Math.min(n.z, NIGHT_SOURCE.maxZ), s = 2 ** (n.z - z);
+  const nx = Math.floor(n.x / s), ny = Math.floor(n.y / s), key = z + '/' + nx + '/' + ny;
+  const mat = n.mesh.material;
+  mat.uniforms.nightXf.value.set(n.x - nx * s, s - 1 - (n.y - ny * s), 1 / s);
+  let e = nightCache.get(key);
+  if (!e) { e = { key, state: 'idle', tex: null, refs: 0, mats: [] }; nightCache.set(key, e); }
+  e.refs++; n.night = e;
+  if (e.tex) { applyNight(mat, e.tex, false); return; }
+  e.mats.push(mat);
+  if (e.state === 'idle' && nightInflight < 8) {
+    e.state = 'loading'; nightInflight++;
+    const img = new Image(); img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      nightInflight--;
+      if (e.refs <= 0) { nightCache.delete(key); return; }
+      e.tex = new THREE.Texture(img);
+      e.tex.colorSpace = THREE.SRGBColorSpace; e.tex.anisotropy = maxAniso; e.tex.needsUpdate = true;
+      e.state = 'ready';
+      for (const m of e.mats) applyNight(m, e.tex, true);
+      e.mats = [];
+    };
+    img.onerror = () => { nightInflight--; e.state = 'error'; };
+    img.src = NIGHT_SOURCE.url(z, nx, ny);
+  }
+}
+function detachNight(n) {
+  const e = n.night; if (!e) return;
+  n.night = null;
+  e.mats = e.mats.filter(m => m !== n.mesh.material);
+  if (--e.refs <= 0 && e.state !== 'loading') { if (e.tex) e.tex.dispose(); nightCache.delete(e.key); }
+}
+
+const tileGroup = new THREE.Group();
+scene.add(tileGroup);
+const tileNodes = new Map();
+let inflight = 0, readyCount = 0, frameNo = 0;
+let renderSet = new Set();
+
+const mercLat = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n)));
+// lon 0 -> +X, lon 90E -> -Z (matches the Earth texture / sun direction)
+const geoDir = (lat, lon, out) => out.set(Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon));
+
+function getNode(z, x, y) {
+  const key = z + '/' + x + '/' + y;
+  let n = tileNodes.get(key);
+  if (n) return n;
+  n = { z, x, y, state: 'idle', tex: null, mesh: null, lastUsed: 0, retryAt: 0, wantedFrame: -1, c: null, R: 0, night: null, prio: 0, fadeStart: 0, refined: false };
+  if (z >= MIN_TILE_Z) {                 // bounding sphere for culling / LOD
+    const T = 2 ** z;
+    const lon0 = x / T * 2 * Math.PI - Math.PI, lon1 = (x + 1) / T * 2 * Math.PI - Math.PI, lonM = (lon0 + lon1) / 2;
+    const lat0 = mercLat(y, T), lat1 = mercLat(y + 1, T), latM = mercLat(y + 0.5, T);
+    n.c = geoDir(latM, lonM, new THREE.Vector3());
+    const pts = [[lat0, lon0], [lat0, lon1], [lat1, lon0], [lat1, lon1], [latM, lon0], [latM, lon1], [lat0, lonM], [lat1, lonM]];
+    const v = new THREE.Vector3();
+    for (const [la, lo] of pts) n.R = Math.max(n.R, geoDir(la, lo, v).distanceTo(n.c));
+    n.R *= 1.05;
+  }
+  tileNodes.set(key, n);
+  return n;
+}
+
+function buildTileGeometry(n) {
+  const N = n.z <= 5 ? 32 : 16, T = 2 ** n.z, V = (N + 1) * (N + 1);
+  const pos = new Float32Array(V * 3), uv = new Float32Array(V * 2), geo = new Float32Array(V * 2);
+  const tmp = new THREE.Vector3();
+  for (let j = 0; j <= N; j++) {
+    const lat = mercLat(n.y + j / N, T);
+    for (let i = 0; i <= N; i++) {
+      const lon = (n.x + i / N) / T * 2 * Math.PI - Math.PI, k = j * (N + 1) + i;
+      geoDir(lat, lon, tmp);
+      pos.set([tmp.x, tmp.y, tmp.z], k * 3);
+      uv[k * 2] = i / N; uv[k * 2 + 1] = 1 - j / N;                       // Mercator: linear in tile space
+      geo[k * 2] = (lon + Math.PI) / (2 * Math.PI); geo[k * 2 + 1] = (lat + Math.PI / 2) / Math.PI;
+    }
+  }
+  const idx = new Uint16Array(N * N * 6);
+  let q = 0;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const a = j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1;
+    idx.set([a, c, b, b, c, d], q); q += 6;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(pos.slice(), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('geoUv', new THREE.BufferAttribute(geo, 2));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
+}
+
+// Esri serves a flat grey "Map data not yet available" tile (HTTP 200) where it has no imagery.
+const probe = document.createElement('canvas'); probe.width = probe.height = 32;
+const probeCtx = probe.getContext('2d', { willReadFrequently: true });
+function isPlaceholder(img) {
+  probeCtx.drawImage(img, 0, 0, 32, 32);
+  const d = probeCtx.getImageData(0, 0, 32, 32).data;
+  let grey = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    if (r > 196 && r < 212 && Math.abs(r - g) < 4 && Math.abs(g - b) < 4) grey++;
+  }
+  return grey > 0.8 * 1024;
+}
+
+function loadTile(n) {
+  n.state = 'loading'; inflight++;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    inflight--;
+    if (isPlaceholder(img)) { n.state = 'missing'; return; }
+    const tex = new THREE.Texture(img);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso; tex.needsUpdate = true;
+    n.tex = tex;
+    renderer.initTexture(tex);
+    n.mesh = new THREE.Mesh(buildTileGeometry(n), makeEarthMaterial(tex, true));
+    n.mesh.visible = false; n.alpha = 1;
+    tileGroup.add(n.mesh);
+    attachNight(n);
+    n.state = 'ready'; readyCount++;
+  };
+  img.onerror = () => { inflight--; n.state = 'error'; n.retryAt = performance.now() + 8000; };
+  img.src = TILE_SOURCE.url(n.z, n.x, n.y);
+}
+
+function setTileAlpha(t, a) {
+  t.alpha = a;
+  const m = t.mesh.material;
+  m.uniforms.opacity.value = a;
+  m.transparent = a < 1;
+  m.depthWrite = a >= 1;
+}
+
+function evictTiles() {
+  const old = [...tileNodes.values()].filter(n => n.state === 'ready' && n.lastUsed < frameNo - 30)
+    .sort((a, b) => a.lastUsed - b.lastUsed);
+  for (const n of old) {
+    if (readyCount <= KEEP_TILES) break;
+    detachNight(n);
+    tileGroup.remove(n.mesh);
+    n.mesh.geometry.dispose(); n.mesh.material.dispose(); n.tex.dispose();
+    n.mesh = n.tex = null; n.state = 'idle'; readyCount--;
+  }
+}
+
+const _frustum = new THREE.Frustum(), _pv = new THREE.Matrix4(), _sph = new THREE.Sphere();
+const _cam = new THREE.Vector3(), _camDir = new THREE.Vector3();
+let wanted = [], camAlt = 1, horizonAng = 0, pxK = 1;
+
+function tileVisible(n) {
+  _sph.set(n.c, n.R);
+  if (!_frustum.intersectsSphere(_sph)) return false;
+  const ang = Math.acos(Math.min(1, n.c.dot(_camDir)));
+  return ang < horizonAng + 2 * Math.asin(Math.min(1, n.R / 2));    // beyond the horizon
+}
+function wantsRefine(n, frac = 1) {
+  if (n.z >= TILE_SOURCE.maxZ) return false;
+  const dd = Math.max(_cam.distanceTo(n.c) - n.R, camAlt, 1e-5);
+  return (n.R * 1.4 / dd) * pxK > REFINE_PX * frac;
+}
+function request(n, prio = 0) {
+  if (n.wantedFrame === frameNo) return;
+  if (n.state === 'idle' || (n.state === 'error' && performance.now() >= n.retryAt)) { n.wantedFrame = frameNo; n.prio = prio; wanted.push(n); }
+}
+// Collects the tiles to draw into `out`. Returns false if this area can't be fully covered yet,
+// so the caller keeps showing its (coarser) tile until all four children are ready.
+function walk(n, out) {
+  if (n.z < MIN_TILE_Z) {
+    for (let k = 0; k < 4; k++) walk(getNode(n.z + 1, n.x * 2 + (k & 1), n.y * 2 + (k >> 1)), out);
+    return true;
+  }
+  if (!tileVisible(n)) return true;
+  if (n.state !== 'ready') {
+    request(n);
+    return n.z === MIN_TILE_Z;            // the base globe covers gaps at the coarsest tile level
+  }
+  n.lastUsed = frameNo;
+  // hysteresis: a tile that is already split stays split until it's clearly too small to need it
+  if (wantsRefine(n, n.refined ? 0.6 : 1)) {
+    const tmp = []; let ok = true;
+    for (let k = 0; k < 4; k++) if (!walk(getNode(n.z + 1, n.x * 2 + (k & 1), n.y * 2 + (k >> 1)), tmp)) ok = false;
+    if (ok) { n.refined = true; out.push(...tmp); return true; }
+  } else n.refined = false;
+  if (wantsRefine(n, PREFETCH)) {          // about to need the next level: start fetching it now
+    for (let k = 0; k < 4; k++) {
+      const c = getNode(n.z + 1, n.x * 2 + (k & 1), n.y * 2 + (k >> 1));
+      if (n.z < TILE_SOURCE.maxZ && tileVisible(c)) request(c, 1);
+    }
+  }
+  out.push(n);
+  return true;
+}
+
+let tileInfo = { maxZ: 0, count: 0 };
+function updateTiles() {
+  frameNo++;
+  camera.updateMatrixWorld();
+  _pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  _frustum.setFromProjectionMatrix(_pv);
+  _cam.copy(camera.position);
+  _camDir.copy(_cam).normalize();
+  camAlt = _cam.length() - 1;
+  horizonAng = Math.acos(Math.min(1, 1 / _cam.length()));
+  pxK = renderer.domElement.clientHeight / (2 * Math.tan(camera.fov * Math.PI / 360));
+
+  wanted = [];
+  const out = [];
+  walk(getNode(0, 0, 0), out);
+
+  wanted.sort((a, b) => a.prio - b.prio || _cam.distanceToSquared(a.c) - _cam.distanceToSquared(b.c));
+  for (const n of wanted) { if (inflight >= MAX_INFLIGHT) break; loadTile(n); }
+
+  // Cross-fade: a newly shown tile fades in over what's beneath it (its coarser parent, which keeps
+  // being drawn until the fade ends, or the base globe). Zooming out swaps instantly.
+  const now = performance.now();
+  const next = new Set(out);
+  const isDesc = (f, t) => f.z > t.z && (f.x >> (f.z - t.z)) === t.x && (f.y >> (f.z - t.z)) === t.y;
+  const prev = [...renderSet];
+  for (const t of next) {
+    if (t.mesh.visible) continue;                                   // already on screen (or lingering)
+    t.fadeStart = prev.some(r => isDesc(r, t)) ? -1 : now;          // replaces finer tiles -> no fade
+    setTileAlpha(t, t.fadeStart < 0 ? 1 : 0);
+  }
+  const fading = [];
+  for (const t of next) {
+    if (t.fadeStart < 0 || t.alpha >= 1) continue;
+    const a = Math.min(1, (now - t.fadeStart) / FADE_MS);
+    setTileAlpha(t, a * a * (3 - 2 * a));
+    if (a >= 1) setTileAlpha(t, 1); else fading.push(t);
+  }
+  for (const t of renderSet) {                                      // cross-fade 2K night lights -> hi-res tile lights
+    const m = t.mesh.material;
+    if (!m.userData.nightStart) continue;
+    const a = Math.min(1, (now - m.userData.nightStart) / FADE_MS);
+    m.uniforms.nightMix.value = a * a * (3 - 2 * a);
+    if (a >= 1) m.userData.nightStart = 0;
+  }
+  const kept = [];
+  for (const t of prev) {
+    if (next.has(t)) continue;
+    if (fading.some(f => isDesc(f, t))) kept.push(t); else { t.mesh.visible = false; setTileAlpha(t, 1); }
+  }
+  for (const t of next) { t.mesh.visible = true; t.mesh.renderOrder = t.z; }
+  for (const t of kept) t.mesh.renderOrder = t.z;
+  renderSet = new Set([...next, ...kept]);
+  if (readyCount > MAX_TILES) evictTiles();
+  tileInfo = { maxZ: out.reduce((m, t) => Math.max(m, t.z), 0), count: out.length };
+}
+
+// Sun position from date. Texture lon 0 sits on +X, lon 90E on -Z.
+function updateSun(date) {
+  const dayOfYear = (date - Date.UTC(date.getUTCFullYear(), 0, 0)) / 864e5;
+  const decl = -23.44 * Math.cos(2 * Math.PI / 365 * (dayOfYear + 10)) * Math.PI / 180;
+  const utcH = date.getUTCHours() + date.getUTCMinutes() / 60 + date.getUTCSeconds() / 3600;
+  // equation of time (minutes), approx
+  const B = 2 * Math.PI * (dayOfYear - 81) / 364;
+  const eot = 9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B);
+  const lon = -((utcH + eot / 60) - 12) * 15 * Math.PI / 180;   // subsolar longitude
+  sunDir.set(Math.cos(decl) * Math.cos(lon), Math.sin(decl), -Math.cos(decl) * Math.sin(lon));
+}
+
+// UI
+const slider = document.getElementById('slider');
+const timeEl = document.getElementById('time');
+const infoEl = document.getElementById('info');
+document.getElementById('attr').textContent = TILE_SOURCE.attribution + ' · ' + NIGHT_SOURCE.attribution;
+const playBtn = document.getElementById('play');
+let offsetMin = 0, playing = false;
+document.getElementById('live').onclick = () => { offsetMin = 0; playing = false; playBtn.textContent = 'Play ▶'; slider.value = 0; };
+playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? 'Pause ❚❚' : 'Play ▶'; };
+slider.oninput = () => { offsetMin = +slider.value; playing = false; playBtn.textContent = 'Play ▶'; };
+clouds.visible = false;
+document.getElementById('cloudsToggle').onchange = e => clouds.visible = e.target.checked;
+document.getElementById('spin').onchange = e => controls.autoRotate = e.target.checked;
+
+renderer.domElement.addEventListener('wheel', e => {
+  e.preventDefault();
+  const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+  const alt = camera.position.length() - 1;
+  camera.position.setLength(1 + THREE.MathUtils.clamp(alt * Math.exp(e.deltaY * k * 0.0012), MIN_ALT, MAX_ALT));
+}, { passive: false });
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+let last = performance.now();
+renderer.setAnimationLoop(now => {
+  const dt = (now - last) / 1000; last = now;
+  if (playing) offsetMin += dt * 120;                 // 2 hours of sim time per real second
+  const date = new Date(Date.now() + offsetMin * 60000);
+  updateSun(date);
+  timeEl.textContent = date.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+  if (!playing) slider.value = Math.max(-720, Math.min(720, offsetMin));
+  clouds.material.uniforms.time.value += dt;
+  const alt = camera.position.length() - 1;
+  updateLod(alt);
+  // orbit slower the closer we are to the surface
+  const orbitScale = THREE.MathUtils.clamp(alt / 1.5, 1e-5, 1);
+  controls.rotateSpeed = orbitScale;
+  controls.autoRotateSpeed = 0.6 * orbitScale;
+  // 0 when far away, 1 when close to the surface
+  const altitude = camera.position.length() - 1;
+  clouds.material.uniforms.zoom.value = 1 - THREE.MathUtils.smoothstep(altitude, 0.3, 2.5);
+  // the near plane shrinks as we approach the ground so nothing gets clipped
+  const near = THREE.MathUtils.clamp(alt * 0.1, 1e-5, 0.1);
+  if (near !== camera.near) { camera.near = near; camera.updateProjectionMatrix(); }
+  clouds.material.side = alt < CLOUD_R2 - 1 ? THREE.BackSide : THREE.FrontSide;   // camera inside the shell
+  atmo.visible = alt > 0.06;
+  controls.update();
+  updateTiles();
+  infoEl.textContent = `alt ${(alt * 6371).toLocaleString(undefined, { maximumFractionDigits: alt < 0.01 ? 1 : 0 })} km · tile z${tileInfo.maxZ}`;
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
