@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mandelbrot — edge tracker</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#cde}
+  canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;cursor:crosshair;touch-action:none}
+  #hud{position:fixed;left:10px;top:10px;padding:8px 10px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.12);
+       border-radius:6px;white-space:pre;pointer-events:none;user-select:none}
+  #bar{position:fixed;right:10px;top:10px;display:flex;gap:6px}
+  #bar button{font:inherit;color:#cde;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.2);border-radius:6px;padding:6px 10px;cursor:pointer}
+  #bar button:hover{background:rgba(40,60,90,.7)}
+  #bar button.on{background:rgba(40,120,200,.6);border-color:#6cf}
+  #help{position:fixed;left:10px;bottom:10px;color:#9ab;opacity:.8;pointer-events:none;user-select:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="bar"><button id="bAuto">Auto-zoom</button><button id="bDir">Zoom in</button><button id="bPal">Colours</button><button id="bReset">Reset</button></div>
+<div id="help">space: auto-track edge · drag: pan · wheel/dbl-click: zoom · D: reverse · C: colours · [ ]: iterations · R: reset · H: hide HUD</div>
+<script>
+"use strict";
+/* ------------------------------------------------------------------ worker */
+// Perturbation-theory renderer: one high-precision (BigInt) reference orbit,
+// every pixel iterates only its small delta in doubles, with rebasing so
+// there are no glitches. Reaches ~1e275 zoom (double exponent limit).
+function workerMain() {
+  let orb = null, L = 0;
+  onmessage = (e) => {
+    const m = e.data;
+    if (m.t === 'ref') {
+      const { id, cx, cy, PC, P, cap } = m;
+      const sh = BigInt(PC - P), Pb = BigInt(P), P1 = BigInt(P - 1), s52 = BigInt(P - 52);
+      const bx = cx >> sh, by = cy >> sh, sc = Math.pow(2, -52);
+      const arr = new Float64Array(2 * (cap + 2));
+      let zx = 0n, zy = 0n, n = 0;
+      for (let i = 1; i <= cap; i++) {
+        const x2 = (zx * zx) >> Pb, y2 = (zy * zy) >> Pb, xy = (zx * zy) >> P1;
+        zx = x2 - y2 + bx; zy = xy + by;
+        const fx = Number(zx >> s52) * sc, fy = Number(zy >> s52) * sc;
+        arr[2 * i] = fx; arr[2 * i + 1] = fy; n = i;
+        if (fx * fx + fy * fy > 1e6) break;
+      }
+      const out = arr.slice(0, 2 * (n + 1));
+      postMessage({ t: 'ref', id, L: n, cap, buf: out.buffer }, [out.buffer]);
+    } else if (m.t === 'orb') {
+      orb = new Float64Array(m.buf); L = m.L;
+    } else if (m.t === 'band') {
+      const { id, b, nb, W, H, dcx0, dcy0, psx, psy, maxIter } = m;
+      const rows = Math.ceil((H - b) / nb);
+      const out = new Float32Array(rows * W);
+      let o = 0;
+      for (let j = b; j < H; j += nb) {
+        const dcy = dcy0 - (j + 0.5 - H / 2) * psy;
+        for (let i = 0; i < W; i++) {
+          const dcx = dcx0 + (i + 0.5 - W / 2) * psx;
+          let dx = 0, dy = 0, n = 0, it = 0, res = -1;
+          while (it < maxIter) {
+            const Zx = orb[2 * n], Zy = orb[2 * n + 1];
+            const ndx = 2 * (Zx * dx - Zy * dy) + dx * dx - dy * dy + dcx;
+            const ndy = 2 * (Zx * dy + Zy * dx) + 2 * dx * dy + dcy;
+            dx = ndx; dy = ndy; n++; it++;
+            const zx = orb[2 * n] + dx, zy = orb[2 * n + 1] + dy;
+            const r2 = zx * zx + zy * zy;
+            if (r2 > 65536) { res = Math.max(0, it + 1 - Math.log2(0.5 * Math.log(r2))); break; }
+            if (r2 < dx * dx + dy * dy || n === L) { dx = zx; dy = zy; n = 0; } // rebase
+          }
+          out[o++] = res;
+        }
+      }
+      postMessage({ t: 'band', id, b, nb, W, data: out }, [out.buffer]);
+    }
+  };
+}
+const blobURL = URL.createObjectURL(new Blob(['(' + workerMain + ')()'], { type: 'text/javascript' }));
+
+/* ------------------------------------------------------------------- state */
+const PC = 1100;                       // fixed-point bits for the view centre
+const PSMIN = 1e-275, PSMAX = 8;       // pixel-size limits (zoom ≈ 1e275)
+const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+const hud = document.getElementById('hud');
+
+function fx(d) {                       // double -> fixed-point BigInt (scale 2^PC)
+  if (!d) return 0n;
+  const e = Math.floor(Math.log2(Math.abs(d)));
+  const mi = BigInt(Math.round(d * Math.pow(2, -e) * 4503599627370496));
+  const sh = PC - 52 + e;
+  return sh >= 0 ? mi << BigInt(sh) : mi >> BigInt(-sh);
+}
+function toD(b) {                      // fixed-point BigInt -> double
+  if (b === 0n) return 0;
+  const neg = b < 0n; if (neg) b = -b;
+  const sh = Math.max(0, b.toString(2).length - 60);
+  const e = sh - PC, h = Math.trunc(e / 2);
+  const v = Number(b >> BigInt(sh)) * Math.pow(2, h) * Math.pow(2, e - h);
+  return neg ? -v : v;
+}
+
+let cx = fx(-0.75), cy = 0n, ps = 3 / Math.min(innerWidth, innerHeight);
+let auto = true, dir = 1, iterMul = 1, palIdx = 0, showHud = true;
+let pausedUntil = 0, dirty = true, lastChange = 0, scale = 0.35;
+let target = null, mode = '—', fps = 0, lastFrameT = 0, lastIter = 0, lastW = 0, lastH = 0;
+let atLimit = false;
+
+/* ----------------------------------------------------------------- palette */
+const PALS = [
+  [[.5,.5,.5],[.5,.5,.5],[1,1,1],[0,.33,.67]],
+  [[.5,.4,.5],[.5,.5,.5],[1,1,.5],[.8,.9,.3]],
+  [[.5,.5,.5],[.5,.5,.5],[1,.7,.4],[0,.15,.2]],
+  [[.4,.3,.6],[.5,.5,.4],[2,1,1],[.0,.25,.25]],
+];
+const LUT = new Uint32Array(1024);
+function buildPalette() {
+  const [a, b, c, d] = PALS[palIdx];
+  for (let i = 0; i < 1024; i++) {
+    const t = i / 1024, ch = [0, 0, 0];
+    for (let k = 0; k < 3; k++) ch[k] = Math.max(0, Math.min(255, 255 * (a[k] + b[k] * Math.cos(6.28318 * (c[k] * t + d[k])))));
+    LUT[i] = 0xff000000 | (ch[2] << 16) | (ch[1] << 8) | ch[0];
+  }
+}
+buildPalette();
+
+/* ------------------------------------------------------------------ workers */
+const NW = Math.max(2, Math.min(16, (navigator.hardwareConcurrency || 4) - 1));
+const refW = new Worker(blobURL);
+const pool = [], busy = [];
+for (let i = 0; i < NW; i++) {
+  const w = new Worker(blobURL); pool.push(w); busy.push(false);
+  w.onmessage = (e) => onBand(i, e.data);
+}
+let ref = null, refId = 0, refPending = 0, job = null, jobId = 0;
+
+const refMeta = new Map();
+refW.onmessage = (e) => {
+  const m = e.data, meta = refMeta.get(m.id); refMeta.delete(m.id);
+  if (ref && m.id < ref.id) return;
+  ref = { id: m.id, cx: meta.cx, cy: meta.cy, P: meta.P, L: m.L, escaped: m.L < m.cap };
+  for (const w of pool) w.postMessage({ t: 'orb', buf: m.buf.slice(0), L: m.L });
+  if (m.id === refPending) refPending = 0;
+  if (job && job.state === 'ref') ensureRef(job);
+};
+
+function requestRef(j) {
+  const id = ++refId; refPending = id;
+  const P = Math.min(PC, Math.max(96, Math.ceil(Math.log2(1 / j.ps)) + 80));
+  const cap = Math.min(400000, Math.ceil(j.maxIter * 1.5) + 50);
+  refMeta.set(id, { cx: j.cx, cy: j.cy, P });
+  refW.postMessage({ t: 'ref', id, cx: j.cx, cy: j.cy, PC, P, cap });
+}
+function refOK(j) {
+  const r = ref; if (!r) return false;
+  if (r.P < Math.log2(1 / j.ps) + 48) return false;
+  const ox = toD(j.cx - r.cx), oy = toD(j.cy - r.cy);
+  if (Math.abs(ox) > j.cssW * j.ps || Math.abs(oy) > j.cssH * j.ps) return false;
+  if (!r.escaped && r.L < j.maxIter) return false;
+  j.ox = ox; j.oy = oy; return true;
+}
+function ensureRef(j) {
+  if (refOK(j)) {
+    j.state = 'run';
+    j.queue = Array.from({ length: j.nb }, (_, i) => i);
+    pump();
+  } else if (!refPending) requestRef(j);
+}
+
+/* -------------------------------------------------------------------- jobs */
+function startJob(final) {
+  const cssW = innerWidth, cssH = innerHeight, s = final ? 1 : scale;
+  const W = Math.max(8, Math.round(cssW * s)), H = Math.max(8, Math.round(cssH * s));
+  const zb = Math.log2(3 / ps);
+  const maxIter = Math.min(250000, Math.floor(iterMul * (200 + 60 * Math.max(0, zb))));
+  job = { id: ++jobId, final, cx, cy, ps, cssW, cssH, W, H, maxIter, nb: Math.min(48, H),
+          t0: performance.now(), got: 0, state: 'ref', queue: [], data: new Float32Array(W * H), ox: 0, oy: 0 };
+  dirty = false;
+  ensureRef(job);
+}
+function pump() {
+  if (!job || job.state !== 'run') return;
+  for (let i = 0; i < NW && job.queue.length; i++) {
+    if (busy[i]) continue;
+    busy[i] = true;
+    pool[i].postMessage({ t: 'band', id: job.id, b: job.queue.shift(), nb: job.nb, W: job.W, H: job.H,
+      dcx0: job.ox, dcy0: job.oy, psx: job.ps * job.cssW / job.W, psy: job.ps * job.cssH / job.H, maxIter: job.maxIter });
+  }
+}
+function onBand(i, m) {
+  busy[i] = false;
+  if (job && m.id === job.id) {
+    const { W, nb, b, data } = m, rows = data.length / W;
+    for (let r = 0; r < rows; r++) job.data.set(data.subarray(r * W, (r + 1) * W), (b + r * nb) * W);
+    if (++job.got === job.nb) { finish(job); job = null; }
+  }
+  pump();
+}
+
+let img = null;
+function finish(j) {
+  const now = performance.now(), T = now - j.t0;
+  if (canvas.width !== j.W || canvas.height !== j.H) { canvas.width = j.W; canvas.height = j.H; img = null; }
+  if (!img) img = ctx.createImageData(j.W, j.H);
+  const px = new Uint32Array(img.data.buffer), d = j.data, ph = now * 0.00004;
+  for (let i = 0; i < d.length; i++) {
+    const v = d[i];
+    px[i] = v < 0 ? 0xff000000 : LUT[(((Math.log(v + 1) * 0.8 + ph) % 1) * 1024) | 0];
+  }
+  ctx.putImageData(img, 0, 0);
+  fps = fps * 0.8 + 0.2 * (1000 / Math.max(1, now - (lastFrameT || now - T))); lastFrameT = now;
+  lastIter = j.maxIter; lastW = j.W; lastH = j.H;
+  if (!j.final) {
+    const tgt = auto ? 110 : 70;
+    scale = Math.max(0.1, Math.min(1, scale * Math.max(0.8, Math.min(1.25, Math.sqrt(tgt / T)))));
+  }
+  analyze(j);
+}
+
+/* ----------------------------------------------------- fractal-edge tracker */
+function analyze(j) {
+  const { W, H, data } = j, mx = W / 2, my = H / 2, R = 0.4 * Math.min(W, H);
+  let inn = 0, esc = 0, bs = -1, bx = 0, by = 0, gd = 1e18, gx = 0, gy = 0;
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x, v = data[i];
+    if (v < 0) { inn++; continue; }
+    esc++;
+    const d = Math.hypot(x - mx, y - my);
+    if (data[i - 1] < 0 || data[i + 1] < 0 || data[i - W] < 0 || data[i + W] < 0) {
+      if (d < R) { const s = (v + 1) * (1 - 0.6 * d / R); if (s > bs) { bs = s; bx = x; by = y; } }
+      if (d < gd) { gd = d; gx = x; gy = y; }
+    }
+  }
+  let tx = null, ty = null;
+  if (esc === 0) mode = 'inside → zooming out';
+  else if (inn === 0) {              // no interior visible: climb toward highest iteration counts
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const d = Math.hypot(x - mx, y - my); if (d >= R) continue;
+      const s = (data[y * W + x] + 1) * (1 - 0.6 * d / R); if (s > bs) { bs = s; bx = x; by = y; }
+    }
+    if (bs >= 0) { tx = bx; ty = by; } mode = 'filament';
+  } else if (bs >= 0) { tx = bx; ty = by; mode = 'edge'; }
+  else if (gd < 1e17) { tx = gx; ty = gy; mode = 'edge (far)'; }
+  else mode = 'lost';
+  target = tx === null ? null : {
+    cx: j.cx, cy: j.cy,
+    ox: (tx + 0.5 - mx) * j.ps * j.cssW / W, oy: -(ty + 0.5 - my) * j.ps * j.cssH / H,
+  };
+  if (esc === 0) target = null;
+}
+
+/* ------------------------------------------------------------------- camera */
+function setPs(p) { ps = Math.max(PSMIN, Math.min(PSMAX, p)); }
+function zoomAt(mx, my, f) {
+  const np = Math.max(PSMIN, Math.min(PSMAX, ps / f));
+  cx += fx((mx - innerWidth / 2) * (ps - np)); cy -= fx((my - innerHeight / 2) * (ps - np));
+  ps = np; dirty = true; lastChange = performance.now();
+}
+function stepAuto(dt) {
+  let d = dir;
+  if (mode.startsWith('inside')) d = -1;
+  if (target && d > 0) {
+    const vx = toD(target.cx - cx) + target.ox, vy = toD(target.cy - cy) + target.oy;
+    const k = 1 - Math.exp(-dt * 2.5);
+    cx += fx(vx * k); cy += fx(vy * k);
+  } else if (target) {
+    const vx = toD(target.cx - cx) + target.ox, vy = toD(target.cy - cy) + target.oy;
+    const k = 1 - Math.exp(-dt * 1.2); cx += fx(vx * k); cy += fx(vy * k);
+  }
+  setPs(ps * Math.pow(2, -0.85 * d * dt));
+  atLimit = false;
+  if (ps <= PSMIN * 1.01 && d > 0) { dir = -1; atLimit = true; }
+  if (ps >= PSMAX * 0.99 && dir < 0) dir = 1;
+  dirty = true;
+}
+
+/* -------------------------------------------------------------------- input */
+let drag = null;
+function touch() { pausedUntil = performance.now() + 2000; dirty = true; lastChange = performance.now(); }
+canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+  cx -= fx(dx * ps); cy += fx(dy * ps); touch();
+});
+canvas.addEventListener('pointerup', () => { drag = null; });
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); touch(); }, { passive: false });
+canvas.addEventListener('dblclick', (e) => { zoomAt(e.clientX, e.clientY, e.shiftKey ? 0.25 : 4); touch(); });
+addEventListener('resize', () => { dirty = true; lastChange = performance.now(); });
+addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === ' ') { auto = !auto; e.preventDefault(); dirty = true; }
+  else if (k === 'd') dir = -dir;
+  else if (k === 'c') { palIdx = (palIdx + 1) % PALS.length; buildPalette(); dirty = true; }
+  else if (k === '[') { iterMul /= 1.5; dirty = true; }
+  else if (k === ']') { iterMul *= 1.5; dirty = true; }
+  else if (k === 'h') { showHud = !showHud; hud.style.display = showHud ? '' : 'none'; }
+  else if (k === 'r') { cx = fx(-0.75); cy = 0n; ps = 3 / Math.min(innerWidth, innerHeight); dir = 1; target = null; dirty = true; }
+  else if (k === '+' || k === '=') { zoomAt(innerWidth / 2, innerHeight / 2, 2); touch(); }
+  else if (k === '-') { zoomAt(innerWidth / 2, innerHeight / 2, 0.5); touch(); }
+  lastChange = performance.now();
+});
+
+const press = (id, fn) => { const b = document.getElementById(id); b.addEventListener('click', () => { fn(); b.blur(); dirty = true; lastChange = performance.now(); }); };
+const dispatchKey = (key) => window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+press('bAuto', () => dispatchKey(' ')); press('bDir', () => dispatchKey('d'));
+press('bPal', () => dispatchKey('c')); press('bReset', () => dispatchKey('r'));
+function syncBar() {
+  document.getElementById('bAuto').classList.toggle('on', auto);
+  document.getElementById('bDir').textContent = dir > 0 ? 'Zoom in' : 'Zoom out';
+}
+
+/* --------------------------------------------------------------------- loop */
+let prev = performance.now(), hudT = 0;
+function tick(now) {
+  const dt = Math.min(0.25, (now - prev) / 1000); prev = now;
+  if (auto && now > pausedUntil) stepAuto(dt);
+  if (job && job.final && dirty) job = null;                 // abandon refinement on input
+  if (!job) {
+    if (dirty) startJob(false);
+    else if (lastW < innerWidth * 0.95 && now - lastChange > 250) startJob(true);
+  }
+  syncBar();
+  if (showHud && now - hudT > 150) {
+    hudT = now;
+    const zb = Math.log2(3 / ps);
+    hud.textContent =
+      `zoom     2^${zb.toFixed(1)}  (≈1e${(zb * 0.30103).toFixed(1)})${atLimit ? '  — precision limit, reversing' : ''}\n` +
+      `iter     ${lastIter}   res ${lastW}×${lastH}\n` +
+      `tracker  ${auto ? (now < pausedUntil ? 'paused (manual)' : 'ON') : 'off'} · ${mode} · ${dir > 0 ? 'in' : 'out'}\n` +
+      `ref      ${ref ? `L=${ref.L} P=${ref.P}b${ref.escaped ? ' esc' : ''}` : '…'}   ${fps.toFixed(1)} fps   ${NW} workers`;
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
