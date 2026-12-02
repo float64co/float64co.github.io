@@ -13,6 +13,7 @@
   #bar button{font:inherit;color:#cde;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.2);border-radius:6px;padding:6px 10px;cursor:pointer}
   #bar button:hover{background:rgba(40,60,90,.7)}
   #bar button.on{background:rgba(40,120,200,.6);border-color:#6cf}
+  body.clean #hud,body.clean #bar,body.clean #help{display:none}
   #help{position:fixed;left:10px;bottom:10px;color:#9ab;opacity:.8;pointer-events:none;user-select:none}
 </style>
 </head>
@@ -293,7 +294,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'c') { palIdx = (palIdx + 1) % PALS.length; buildPalette(); dirty = true; }
   else if (k === '[') { iterMul /= 1.5; dirty = true; }
   else if (k === ']') { iterMul *= 1.5; dirty = true; }
-  else if (k === 'h') { showHud = !showHud; hud.style.display = showHud ? '' : 'none'; }
+  else if (k === 'h') { showHud = !showHud; document.body.classList.toggle('clean', !showHud); }
   else if (k === 'r') { cx = fx(-0.75); cy = 0n; ps = 3 / Math.min(innerWidth, innerHeight); dir = 1; target = null; dirty = true; }
   else if (k === '+' || k === '=') { zoomAt(innerWidth / 2, innerHeight / 2, 2); touch(); }
   else if (k === '-') { zoomAt(innerWidth / 2, innerHeight / 2, 0.5); touch(); }
