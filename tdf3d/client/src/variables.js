@@ -100,6 +100,8 @@ export function createVariables({ garage, view, fps, traffic, clock, perf, resol
     var_immune: flag('never become wanted', () => traffic.wanted.immune, (on) => {
       traffic.wanted.immune = on;
     }),
+    var_police_immunity: flag('police ignore you and your squad and go only for the gang (on to begin with)',
+      () => traffic.police.settings.immunity, (on) => { traffic.police.settings.immunity = on; }),
     var_police_guns: flag(`police shoot from ${ARMED_FROM} stars`, () => traffic.police.settings.guns,
       (on) => { traffic.police.settings.guns = on; }),
     var_wanted: {

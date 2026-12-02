@@ -10,8 +10,9 @@ import { EVERY, EYE } from './police-robot.js';
 import { POLICE_GUNS, ARMED_FROM, DRAW, COVER, gunFor, hitChance } from './police-guns.js';
 import { SHOT_GROUPS } from './parts.js';
 
-const FOR_LEVEL = [0, 1, 2, 3, 4, 6]; // cars sent for each number of stars
-export const POLICE = { cars: 6, speed: 28, maxCars: 10 };
+const FOR_LEVEL = [0, 1, 2, 3, 4]; // cars sent for each number of stars, up to four
+const ALL_FROM = 5;                // and at this many, every car there may be
+export const POLICE = { cars: 10, speed: 28, maxCars: 10 };
 const SPAWN = [80, 140];  // metres away that new ones set off from
 const GONE = 240;         // further than this they are replaced
 const SIGHT = 60;         // metres at which they can see you
@@ -196,7 +197,8 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1, 
   const units = []; // { car, memory, flipped, rammed, idle }
   const strays = []; // { officer }: those whose car has been taken or wrecked
   const husks = []; // police cars that have burnt, with nobody in them
-  const settings = { enabled: true, cars: POLICE.cars, speed: POLICE.speed, guns: true };
+  // immunity: they take no notice of the player (or the squad), only of the gang.
+  const settings = { enabled: true, cars: POLICE.cars, speed: POLICE.speed, guns: true, immunity: false };
   let wait = 0;
   let clock = 0;
   const tracers = []; // { line, left }
@@ -490,6 +492,11 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1, 
     // Call before physics.step(). Returns { seen, rammed, busted, damage, shots,
     // pulled, gangSeen }: pulled is { spot, away } if the player is being dragged out.
     update(player, level, others, vehicles, dt, allies = [], gang = { level: 0, suspects: [] }) {
+      // Whatever the stars say, they are not after the player, and leave the player's side alone.
+      if (settings.immunity) {
+        level = 0;
+        allies = [];
+      }
       friends = allies;
       const result = { seen: false, rammed: false, busted: false, damage: 0, shots: fired, gangSeen: false };
       fired.length = 0;
@@ -497,11 +504,19 @@ export function createPolice(scene, physics, { footprint, overlaps }, seed = 1, 
       for (const one of [...officers(), ...units.map((u) => u.shooter).filter(Boolean)])
         if (one.hostile > 0) one.hostile -= dt;
       const gangLevel = gang.suspects.length ? gang.level : 0;
-      // Cars for each: the gang never gets more than half of all there may be.
+      // Cars for each.
+      const entitled = (stars) => (stars >= ALL_FROM ? settings.cars : Math.min(FOR_LEVEL[stars], settings.cars));
       const wanted = {
-        player: settings.enabled ? Math.min(FOR_LEVEL[level], settings.cars) : 0,
-        gang: settings.enabled ? Math.min(FOR_LEVEL[gangLevel], Math.ceil(settings.cars / 2)) : 0,
+        player: settings.enabled ? entitled(level) : 0,
+        gang: settings.enabled ? entitled(gangLevel) : 0,
       };
+      // Either can have them all; when both are after, they share what there are
+      // in proportion to how wanted each is, each with at least one.
+      const both = wanted.player + wanted.gang;
+      if (wanted.player && wanted.gang && both > settings.cars) {
+        wanted.gang = Math.max(1, Math.round((settings.cars * wanted.gang) / both));
+        wanted.player = Math.max(1, Math.min(wanted.player, settings.cars - wanted.gang));
+      }
       const levelOf = (one) => (one.after === 'gang' ? gangLevel : level);
       // Who this unit or officer is after, as seen from `from`, and how badly.
       const quarryOf = (one, from) => {

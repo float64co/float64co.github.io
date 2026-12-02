@@ -6,7 +6,10 @@ export function createConsole(commands, variables, onToggle) {
   const input = root.querySelector('input');
   const history = [];
   let cursor = 0;
-  const menu = createCompletion([...Object.keys(variables), 'help', ...Object.keys(commands)]);
+  const names = [...Object.keys(variables), 'help', ...Object.keys(commands)];
+  const menu = createCompletion(names);
+  // Wide enough for the longest name, such as var_destructible_radius.
+  list.style.setProperty?.('--name', `${Math.max(17, ...names.map((name) => name.length)) + 1}ch`);
 
   function print(text) {
     log.textContent += text + '\n';

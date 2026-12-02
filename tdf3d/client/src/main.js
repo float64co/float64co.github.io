@@ -18,7 +18,7 @@ import { carjack } from './carjack.js';
 import { createRadio } from './radio.js';
 import { createFitter } from './fit-text.js';
 import { createEnding } from './ending.js';
-import { MAX_LEVEL } from './wanted.js';
+import { MAX_LEVEL, starsOf } from './wanted.js';
 import { createClock } from './clock.js';
 import { createSky } from './sky.js';
 import { createLighting } from './lighting.js';
@@ -29,6 +29,7 @@ const STEP = 1 / 60;
 const USUAL_MUSIC = 0.6; // volume M brings music up to from silence
 const hud = document.getElementById('hud');
 const wantedStars = document.getElementById('wanted');
+const gangStars = document.getElementById('gang-wanted');
 const ammoCount = document.getElementById('ammo');
 const hpCount = document.getElementById('hp');
 const radioPanel = document.getElementById('radio');
@@ -79,6 +80,7 @@ const traffic = createTraffic(scene, physics, SEED, map);
 const lighting = createLighting(renderer, sky, traffic);
 traffic.squad.enabled = true; // var_squad=0 sends them home
 traffic.gang.enabled = true;  // var_gang=0 clears them off
+traffic.police.settings.immunity = true; // police go only for the gang; var_police_immunity=0 brings them for you too
 const rubble = createRubble(scene, physics, world.buildings, world.chunkMaterial);
 traffic.attach(rubble);
 const garage = createGarage(scene, physics, map.start, 'car',
@@ -331,7 +333,9 @@ renderer.setAnimationLoop((now) => {
   const { condition } = vehicle;
   const carState = !condition ? '' : condition.burnt ? ' BURNT OUT' : condition.hp <= 0 ? ' ON FIRE, get out!'
     : ` ${Math.ceil(condition.hp)}%`;
-  const { level, evading } = traffic.wanted;
+  // With police immunity the stars mean nothing, so they are not shown.
+  const shown = traffic.police.settings.immunity ? { level: 0, evading: null } : traffic.wanted;
+  const { level, evading } = shown;
   hpCount.hidden = false;
   hpCount.textContent = Math.ceil(player.hp);
   // Rounds left in the magazine, out of how many it holds.
@@ -345,7 +349,9 @@ renderer.setAnimationLoop((now) => {
   radioStation.textContent = title ? radio.station : '';
   radioTrack.textContent = title ? `♪ ${title}` : '';
   if (title) trackFitter.fit(`${innerWidth} ${title}`);
-  wantedStars.textContent = level ? '★'.repeat(level) + '☆'.repeat(MAX_LEVEL - level) : '';
+  wantedStars.textContent = starsOf(level);
+  // The gang's, in black, under those (or where they would be, if there are none to show).
+  gangStars.textContent = starsOf(traffic.gang.wanted.level);
   const status = !level ? ''
     : traffic.police.arrest ? `\nbeing arrested ${Math.round(traffic.police.arrest * 100)}%`
     : traffic.police.pulling ? `\nbeing pulled out ${Math.round(traffic.police.pulling * 100)}%`

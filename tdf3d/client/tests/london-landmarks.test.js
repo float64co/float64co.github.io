@@ -9,7 +9,7 @@ const { kept, replaced } = clearForLandmarks(city.buildings);
 
 test('every block a landmark stands in for is found and removed', () => {
   for (const [key, mark] of Object.entries(LANDMARKS))
-    assert.equal(replaced[key]?.length, mark.replaces.length, mark.name);
+    assert.equal(replaced[key]?.length ?? 0, mark.replaces.length, mark.name);
 });
 
 test('no ordinary building pokes into a landmark', () => {
@@ -40,4 +40,28 @@ test('the road runs clear between the piers of Tower Bridge', () => {
     const z = ring.reduce((sum, p) => sum + p[1], 0) / 4;
     assert.ok(!city.onRoad(x, z, -1), 'a pier in the road');
   }
+});
+
+test('Buckingham Palace stands clear of roads, buildings and water, facing the memorial', () => {
+  const palace = LANDMARKS.buckingham;
+  const [ring] = palace.ground;
+  const xs = ring.map((p) => p[0]);
+  const zs = ring.map((p) => p[1]);
+  for (let x = Math.min(...xs); x <= Math.max(...xs); x += 2) {
+    for (let z = Math.min(...zs); z <= Math.max(...zs); z += 2) {
+      if (!inRing(x, z, ring)) continue;
+      assert.ok(!city.onRoad(x, z, 0), `a road through the palace at ${x.toFixed(0)} ${z.toFixed(0)}`);
+      assert.ok(!city.inWater(x, z), 'the palace is in the water');
+    }
+  }
+  // Its front faces the Queen Victoria Memorial, which is the 26 m block east of it.
+  const memorial = kept.find((b) => Math.hypot(b.x + 2259, b.z - 574) < 5);
+  assert.ok(memorial, 'no memorial block');
+  const front = { x: palace.x + Math.sin(palace.yaw), z: palace.z + Math.cos(palace.yaw) };
+  const to = { x: memorial.x - palace.x, z: memorial.z - palace.z };
+  const along = (front.x - palace.x) * to.x + (front.z - palace.z) * to.z;
+  assert.ok(along / Math.hypot(to.x, to.z) > 0.99, 'not facing it');
+  // 108 m wide and 70 m deep.
+  const corner = Math.hypot(ring[0][0] - palace.x, ring[0][1] - palace.z);
+  assert.ok(Math.abs(corner - Math.hypot(54, 35)) < 1e-6);
 });

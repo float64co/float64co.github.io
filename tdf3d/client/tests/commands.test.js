@@ -99,3 +99,25 @@ test('tab completion matches any part of a name, prefixes first', () => {
   assert.ok(menu.open('p'));
   assert.deepEqual(menu.matches, ['pos', 'var_ped_radius']);
 });
+
+test('the console list is wide enough for the longest name', async () => {
+  const { createConsole } = await import('../src/console.js');
+  const set = {};
+  const element = () => ({
+    hidden: true, textContent: '', value: '', style: { setProperty: (k, v) => { set[k] = v; } },
+    addEventListener() {}, querySelector: () => element(), replaceChildren() {}, append() {}, focus() {}, blur() {},
+  });
+  const page = new Map();
+  const before = { document: globalThis.document, addEventListener: globalThis.addEventListener };
+  globalThis.document = { getElementById: (id) => (page.has(id) ? page.get(id) : page.set(id, element()).get(id)), createElement: element };
+  globalThis.addEventListener = () => {};
+  try {
+    const { variables } = setup();
+    const longest = Math.max(...Object.keys(variables).map((name) => name.length));
+    createConsole({}, variables, () => {});
+    assert.ok(Object.keys(variables).includes('var_destructible_radius'));
+    assert.ok(parseInt(set['--name'], 10) > longest, `${set['--name']} for names up to ${longest}`);
+  } finally {
+    Object.assign(globalThis, before);
+  }
+});

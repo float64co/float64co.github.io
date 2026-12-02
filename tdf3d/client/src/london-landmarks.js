@@ -12,6 +12,13 @@ const NORTH = { x: 2278, z: 128 };
 const SOUTH = { x: 2246, z: 202 };
 const bridge = Math.atan2(NORTH.x - SOUTH.x, NORTH.z - SOUTH.z); // the way it runs
 
+// Buckingham Palace is not in the map data at all. It stands where it really does,
+// facing the Queen Victoria Memorial, which is the map's block just east of it.
+const PALACE = { x: -2349, z: 623, wide: 108, deep: 70 };
+const MEMORIAL = { x: -2259, z: 574 };
+// The way its front faces: a box turned by this has its z axis pointing that way.
+export const PALACE_YAW = Math.atan2(MEMORIAL.x - PALACE.x, MEMORIAL.z - PALACE.z);
+
 // replaces: the middles of the map's blocks that the landmark stands in for.
 // ground: the outlines it covers.
 export const LANDMARKS = {
@@ -41,6 +48,11 @@ export const LANDMARKS = {
     replaces: [[-807.5, 405.3], [-809.1, 407], [-791.9, 410]],
     // The wheel, edge on, and the legs on the landward (east) side.
     ground: [rect(-806, 394, 3, 62), rect(-795, 394, 12, 22)],
+  },
+  buckingham: {
+    name: 'Buckingham Palace', x: PALACE.x, z: PALACE.z, ...{ wide: PALACE.wide, deep: PALACE.deep },
+    replaces: [], yaw: PALACE_YAW,
+    ground: [rect(PALACE.x, PALACE.z, PALACE.wide / 2, PALACE.deep / 2, PALACE_YAW)],
   },
   towerBridge: {
     name: 'Tower Bridge', x: (NORTH.x + SOUTH.x) / 2, z: (NORTH.z + SOUTH.z) / 2,

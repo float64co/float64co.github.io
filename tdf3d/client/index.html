@@ -22,8 +22,11 @@
     #perf { margin: 0; padding: 8px 12px; background: #000c; }
     #perf-chart { width: 320px; height: 150px; background: #000c; }
     #perf[hidden], #perf-chart[hidden] { display: none; }
-    #wanted { position: fixed; top: 10px; right: 12px; font-size: 24px; letter-spacing: 0.3em; margin-right: -0.3em; text-shadow: 0 0 3px #000; pointer-events: none; }
-    #fps:not([hidden]) ~ #wanted { top: 52px; }
+    /* The police's stars, and the gang's in black under them (or where they would be). */
+    #stars { position: fixed; top: 10px; right: 12px; font-size: 24px; letter-spacing: 0.3em; margin-right: -0.3em; text-align: right; pointer-events: none; }
+    #fps:not([hidden]) ~ #stars { top: 52px; }
+    #wanted { text-shadow: 0 0 3px #000; }
+    #gang-wanted { color: #000; text-shadow: 0 0 2px #fff, 0 0 4px #fff; }
     #radio { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); max-width: 44vw; text-align: center; white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 10px #000a; pointer-events: none; }
     #radio[hidden] { display: none; }
     #radio div { overflow: hidden; }
@@ -50,7 +53,7 @@
     #console pre { flex: 1; min-height: 3em; margin: 0; padding: 8px 12px; overflow-y: auto; }
     #console ul { margin: 0; padding: 4px 0; max-height: 65%; overflow-y: auto; list-style: none; border-top: 1px solid #555; }
     #console ul[hidden] { display: none; }
-    #console li { display: grid; grid-template-columns: 17ch 12ch 1fr; gap: 1ch; padding: 1px 12px; cursor: pointer; }
+    #console li { display: grid; grid-template-columns: var(--name, 17ch) 12ch 1fr; gap: 1ch; padding: 1px 12px; cursor: pointer; }
     #console li.selected { background: #2962ff; }
     #console li span:last-child { color: #bbb; }
     #console input { padding: 8px 12px; font: inherit; color: inherit; background: #222; border: 0; outline: 0; }
@@ -59,7 +62,7 @@
 <body>
   <div id="hud">Loading…</div>
   <div id="fps" hidden></div>
-  <div id="wanted"></div>
+  <div id="stars"><div id="wanted"></div><div id="gang-wanted"></div></div>
   <div id="radio" hidden><div id="radio-station"></div><div id="radio-track"></div></div>
   <div id="verdict" hidden></div>
   <div id="hp" hidden></div>

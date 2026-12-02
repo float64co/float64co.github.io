@@ -147,6 +147,67 @@ export function buildSights(scene, physics, city, edges, replaced = {}) {
     solid(x, tower.h / 2, z, tower.w / 2, tower.h / 2, tower.d / 2);
     scene.add(clockTower(tower));
   }
+  // Buckingham Palace, long and low in Portland stone, with its portico, balcony and
+  // end pavilions on the east front. Solid, and not one of the map's buildings, so
+  // nothing can break it.
+  {
+    const { x, z, yaw, wide, deep } = LANDMARKS.buckingham;
+    const stone = new THREE.MeshLambertMaterial({ color: 0xcfc7b2 });
+    const pale = new THREE.MeshLambertMaterial({ color: 0xdcd5c2 });
+    const dark = new THREE.MeshLambertMaterial({ color: 0x2c3541 });
+    const roof = new THREE.MeshLambertMaterial({ color: 0x6d737a });
+    const palace = new THREE.Group();
+    palace.position.set(x, 0, z);
+    palace.rotation.y = yaw;
+    const piece = (geometry, material, a, y, c) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(a, y, c);
+      palace.add(mesh);
+      return mesh;
+    };
+    // Where something at (a, c) across and out from the middle is in the world.
+    const placed = (a, c) => ({
+      x: x + a * Math.cos(yaw) + c * Math.sin(yaw), z: z - a * Math.sin(yaw) + c * Math.cos(yaw),
+    });
+    const block = (w, h, d, a, c, material = stone) => {
+      piece(new THREE.BoxGeometry(w, h, d), material, a, h / 2, c);
+      const at = placed(a, c);
+      turned(at.x, h / 2, at.z, w / 2, h / 2, d / 2, yaw);
+    };
+    const front = deep / 2;
+    block(wide, 22, deep, 0, 0);                                // the main block
+    piece(new THREE.BoxGeometry(wide + 1, 1.2, deep + 1), roof, 0, 22.6, 0); // its parapet and roof
+    block(30, 17, 9, 0, front + 4.5, pale);                      // the central portico
+    for (const side of [-1, 1]) block(20, 24, 6, side * (wide / 2 - 10), front + 3, pale); // end pavilions
+    // The pediment over the portico.
+    const gable = new THREE.Shape([new THREE.Vector2(-16, 0), new THREE.Vector2(16, 0), new THREE.Vector2(0, 5.5)]);
+    piece(new THREE.ExtrudeGeometry(gable, { depth: 9, bevelEnabled: false }), pale, 0, 17, front);
+    // Columns and the balcony.
+    for (let n = 0; n < 6; n++) {
+      piece(new THREE.CylinderGeometry(0.9, 0.9, 12, 12), pale, -12.5 + n * 5, 7, front + 8.2);
+    }
+    piece(new THREE.BoxGeometry(16, 0.7, 5), dark, 0, 13.2, front + 6);
+    // Rows of windows along the front and the back.
+    const panes = [];
+    for (const [c, turn] of [[front + 0.15, 1], [-front - 0.15, -1]]) {
+      for (const y of [5, 12, 18.5]) {
+        for (let a = -wide / 2 + 3; a <= wide / 2 - 3; a += 3.6) {
+          // Not on the portico or the pavilions at the front.
+          if (turn === 1 && (Math.abs(a) < 17 || Math.abs(a) > wide / 2 - 20)) continue;
+          panes.push([a, y, c]);
+        }
+      }
+    }
+    const windows = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 3.2, 0.3), dark, panes.length);
+    const matrix = new THREE.Matrix4();
+    panes.forEach(([a, y, c], n) => windows.setMatrixAt(n, matrix.makeTranslation(a, y, c)));
+    windows.frustumCulled = false;
+    palace.add(windows);
+    // The flagstaff, with the Royal Standard flying.
+    piece(new THREE.CylinderGeometry(0.15, 0.15, 14, 8), dark, 0, 29, 0);
+    piece(new THREE.BoxGeometry(5, 3, 0.1), new THREE.MeshLambertMaterial({ color: 0xc8102e }), 2.6, 33.5, 0);
+    scene.add(palace);
+  }
   // Nelson's Column.
   {
     const { x, z } = LANDMARKS.nelson;

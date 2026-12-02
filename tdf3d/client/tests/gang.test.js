@@ -323,3 +323,74 @@ test('shot at a window in mid-air, they fall from there', () => {
   assert.ok(member.actor.dead && !member.ride);
   assert.ok(member.actor.altitude > 25, `from ${member.actor.altitude} m`);
 });
+
+test('crews are at least eight, come soon, and can have every police car after them', () => {
+  assert.ok(GANG.size[0] >= 8 && GANG.first <= 10 && GANG.again <= 10);
+  const { traffic, run } = game();
+  traffic.suit.on = true;
+  assert.ok(run(GANG.first + 5, () => traffic.gang.members.length > 0), 'nobody came');
+  assert.ok(traffic.gang.members.length >= 8, `${traffic.gang.members.length} in the crew`);
+  // Only the gang is wanted, at five stars: every car there may be goes after them.
+  traffic.police.settings.cars = 10;
+  traffic.gang.wanted.set(5);
+  // Cars with somebody alive in them, as the limit counts them.
+  const after = (who) => traffic.police.units.filter((u) => u.after === who && !u.officer?.dead).length;
+  let most = 0;
+  assert.ok(run(150, () => {
+    traffic.gang.wanted.set(5); // their own shooting would only raise it
+    most = Math.max(most, after('gang'));
+    return most >= 10;
+  }), `${most} police cars after them`);
+  assert.equal(after('player'), 0);
+  assert.ok(after('gang') <= 10);
+});
+
+test('police go after both of them in proportion, with at least one each', () => {
+  const { traffic, run } = game();
+  traffic.suit.on = true;
+  traffic.police.settings.cars = 10;
+  run(GANG.first + 5);
+  traffic.wanted.set(5);
+  traffic.gang.wanted.set(5);
+  const counts = () => ['player', 'gang'].map((who) => traffic.police.units.filter((u) => u.after === who && !u.officer?.dead).length);
+  let widest = 0;
+  let both = false;
+  run(150, () => {
+    traffic.wanted.set(5);
+    traffic.gang.wanted.set(5);
+    const [player, gang] = counts();
+    widest = Math.max(widest, player + gang);
+    both ||= player >= 1 && gang >= 1;
+    return false;
+  });
+  assert.ok(both, 'one of them was left out');
+  assert.ok(widest <= 10, `${widest} cars between them`);
+});
+
+test('with police immunity the police go only for the gang, and never arrest you', () => {
+  for (const immunity of [false, true]) {
+    const { traffic, run, ambush, taken } = game();
+    traffic.suit.on = true;
+    traffic.police.settings.immunity = immunity;
+    ambush(4);
+    traffic.police.settings.cars = 8;
+    const seen = new Set();
+    run(70, () => {
+      traffic.wanted.set(3);
+      traffic.gang.wanted.set(3);
+      for (const unit of traffic.police.units) seen.add(unit.after);
+      return false;
+    });
+    assert.ok(seen.has('gang'), 'nobody after the gang');
+    assert.equal(seen.has('player'), !immunity, immunity ? 'police came for you' : 'police did not come for you');
+    assert.equal(taken.busted, false);
+    if (immunity) assert.equal(traffic.police.arrest, 0);
+  }
+});
+
+test('with police immunity your stars fade, as nobody is looking for you', () => {
+  const { traffic, run } = game();
+  traffic.police.settings.immunity = true;
+  traffic.wanted.set(2);
+  assert.ok(run(60, () => traffic.wanted.level === 0), `still ${traffic.wanted.level} stars`);
+});

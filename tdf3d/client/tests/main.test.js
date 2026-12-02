@@ -181,7 +181,13 @@ test('the game starts, runs frames and handles getting out, switching and firing
   send(canvas.listeners, 'mousedown', { button: 0 });
   send(listeners, 'mouseup', { button: 0 });
   frames(2);
-  // Firing earns a star, shown on its own rather than in the HUD.
+  // Firing earns a star, shown on its own rather than in the HUD. Police go only
+  // for the gang to begin with, so it is not shown until they are asked to come.
+  assert.equal(page.get('wanted').textContent, '', 'stars shown with police immunity, which is on to begin with');
+  const consoleInput = page.get('console').querySelector('input');
+  consoleInput.value = 'var_police_immunity=0';
+  send(consoleInput.listeners, 'keydown', { code: 'Enter' });
+  frames(2);
   assert.equal(page.get('wanted').textContent, '★☆☆☆☆');
   assert.doesNotMatch(hud(), /★/);
 
@@ -203,4 +209,68 @@ test('the game starts, runs frames and handles getting out, switching and firing
   const after = hud().match(/BRN-180 \d+/)[0];
   frames(30);
   assert.ok(hud().includes(after), 'still firing after release');
+});
+
+test('police immunity is on to begin with, and hides the wanted stars', async () => {
+  const page = new Map();
+  const listeners = {};
+  const canvas = element();
+  let loop;
+  Object.assign(globalThis, {
+    location: { search: '?map=square' },
+    Audio: class { paused = true; play() { return Promise.resolve(); } pause() {} addEventListener() {} },
+    fetch: async () => ({ json: async () => [] }),
+    innerWidth: 800, innerHeight: 600, devicePixelRatio: 1,
+    addEventListener: (type, fn) => (listeners[type] ??= []).push(fn),
+    document: {
+      getElementById(id) {
+        if (!page.has(id)) page.set(id, element());
+        return page.get(id);
+      },
+      createElement: element,
+      body: { append() {} },
+      addEventListener() {},
+      pointerLockElement: canvas,
+      exitPointerLock() {},
+    },
+    testRenderer: {
+      domElement: canvas, setPixelRatio() {}, setSize() {}, render() {},
+      setAnimationLoop: (fn) => { loop = fn; },
+    },
+  });
+  const source = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
+  const copy = new URL('../src/main.immunity-under-test.js', import.meta.url);
+  await writeFile(copy, source.replace(/new THREE\.WebGLRenderer\([^)]*\)/, 'globalThis.testRenderer'));
+  try {
+    await import(copy.href);
+  } finally {
+    await rm(copy);
+  }
+  let now = performance.now();
+  const frames = (n) => { for (let i = 0; i < n; i++) loop(now += 1000 / 30); };
+  const send = (target, type, event = {}) => { for (const fn of target[type] ?? []) fn({ preventDefault() {}, ...event }); };
+  frames(30);
+  // Out of the car, with a gun, firing: a star.
+  send(listeners, 'keydown', { code: 'KeyF' });
+  send(listeners, 'keyup', { code: 'KeyF' });
+  frames(10);
+  send(listeners, 'wheel', { deltaY: 100 });
+  frames(10);
+  send(canvas.listeners, 'mousedown', { button: 0 });
+  frames(5);
+  const stars = () => page.get('wanted').textContent;
+  // Police immunity is on to begin with, so the star earned is not shown.
+  assert.equal(stars(), '', `stars shown: "${stars()}"`);
+  // Through the console, as a player would: shown once the police are to come for you, hidden again with immunity.
+  const type = (line) => {
+    const input = page.get('console').querySelector('input');
+    input.value = line;
+    send(input.listeners, 'keydown', { code: 'Enter' });
+  };
+  type('var_police_immunity=0');
+  frames(2);
+  assert.ok(stars().startsWith('★'), 'stars did not appear');
+  type('var_police_immunity=1');
+  frames(2);
+  assert.equal(stars(), '', 'stars shown with police immunity');
 });

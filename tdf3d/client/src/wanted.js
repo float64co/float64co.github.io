@@ -1,6 +1,9 @@
 // How wanted the player is, from 0 to 5 stars. Crimes add heat; staying out of
 // sight of the police for long enough clears it.
 export const MAX_LEVEL = 5;
+
+// "★★☆☆☆": filled for each star, empty for the rest. Nothing at no stars.
+export const starsOf = (level) => (level ? '★'.repeat(level) + '☆'.repeat(MAX_LEVEL - level) : '');
 const THRESHOLDS = [5, 40, 100, 200, 350]; // heat needed for each star
 
 export const CRIMES = {

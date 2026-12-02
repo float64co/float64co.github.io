@@ -12,9 +12,9 @@ import { SHOT_GROUPS } from './parts.js';
 import { createGangCars, RIDE } from './gang-cars.js';
 
 export const GANG = {
-  size: [3, 5],      // members in a crew
-  first: 20,         // seconds before the first crew turns up
-  again: 30,         // and between one being dealt with, or left behind, and the next
+  size: [8, 12],     // members in a crew
+  first: 8,          // seconds before the first crew turns up
+  again: 10,         // and between one being dealt with, or left behind, and the next
   away: [45, 60],    // metres from the player that they appear: just out of sight range
   left: 120,         // a crew that has not seen you and is this far off is left behind
   sight: 40,         // metres at which they spot you
