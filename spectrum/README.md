@@ -45,7 +45,7 @@ remembered in `HKCU\Software\Spectrum`.
     level and peak under the pointer. Pausing freezes the curve for inspection.
   - **Waveform**: a 30 ms oscilloscope trace, triggered on a rising zero crossing.
   - **Mel spectrogram**: the last 8 seconds scrolling right to left, 128 mel bands from
-    30 Hz to 16 kHz, brighter meaning louder.
+    30 Hz to 16 kHz, brighter meaning louder. Hover for the frequency, level and how long ago.
   - **Stereo**: a vectorscope (mono is vertical, anti-phase horizontal, a single channel
     diagonal), left/right RMS meters with held peaks (green, turning red above -12 dBFS), and a phase correlation bar.
 - **File** holds Open folder, Rescan and Exit; **Help > About** shows the credits.
