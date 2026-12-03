@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Spectrum: an audio player for Windows</title>
-<meta name="description" content="A small Windows audio player for WAV, MP3 and FLAC with library browsing, playlists and live visualisations.">
+<meta name="description" content="A small Windows audio player for MP3, FLAC, WAV, M4A, WMA, Ogg Vorbis and more, with library browsing, M3U and XSPF playlists and live visualisations.">
 <style>
   /* IBM Plex Sans Bold Italic, (c) IBM Corp., SIL Open Font License 1.1.
      Embedded subset holding only the characters of "Float64". */
@@ -85,9 +85,9 @@
 
 <header>
   <h1 class="hidden">Spectrum</h1>
-  <p class="lead">A small, fast audio player for Windows. Browse your WAV, MP3 and FLAC collection by folder or by tag, build playlists, and watch the music.</p>
+  <p class="lead">A small, fast audio player for Windows. Browse your MP3, FLAC, WAV, M4A, WMA and Ogg collection by folder or by tag, build playlists, and watch the music.</p>
   <a class="download" href="spectrum.exe" download>Download Spectrum</a>
-  <p class="meta">Windows 10 or 11, 64-bit &middot; 625 KB &middot; a single file, no installer</p>
+  <p class="meta">Windows 10 or 11, 64-bit &middot; 916 KB &middot; a single file, no installer</p>
   <figure>
     <a href="screenshots/combined.png"><img src="screenshots/combined.png" width="1600" height="1020" alt="Spectrum showing the spectrum curve, waveform, mel spectrogram and stereo vectorscope together"></a>
     <figcaption>All four visualisations combined.</figcaption>
@@ -115,6 +115,7 @@
 
   <h2>Playlists</h2>
   <p>Add tracks or whole folders from the library, or drop them in from Explorer. Drag across rows to select several, drag a selection to reorder it, or click a column header to sort. The playlist is saved between runs.</p>
+  <p>Spectrum also reads and writes standard playlist files. Playlists in <strong>M3U</strong>, <strong>M3U8</strong> and <strong>XSPF</strong> found in your music folder are listed in the library tree. Import others from the <strong>File</strong> menu or by dropping them on the window, and save your own in any of the three formats.</p>
   <figure>
     <a href="screenshots/playlist.png"><img src="screenshots/playlist.png" width="1600" height="1020" loading="lazy" alt="Playlist tab with nine tracks, the first one playing"></a>
     <figcaption>While the playlist has tracks, playback follows it.</figcaption>
@@ -144,8 +145,9 @@
   <h2>Also included</h2>
   <div class="cards">
     <div class="card"><h3>Shuffle and repeat</h3><p>Shuffle plays every track once per pass. Repeat off, one, or the whole queue.</p></div>
-    <div class="card"><h3>Reads your tags</h3><p>ID3v1 and ID3v2 in MP3, Vorbis comments in FLAC, and INFO or ID3 data in WAV.</p></div>
-    <div class="card"><h3>Nothing to install</h3><p>One executable that uses the audio, graphics and decoding built into Windows.</p></div>
+    <div class="card"><h3>Plays your formats</h3><p>MP3, FLAC, WAV, AAC and Apple Lossless (M4A), WMA, Ogg Vorbis, Matroska audio and Dolby Digital. Some Matroska and WebM files depend on the codecs on your PC.</p></div>
+    <div class="card"><h3>Reads your tags</h3><p>Titles, artists, albums and artwork from ID3, Vorbis comments, iTunes, Windows Media and Matroska tags.</p></div>
+    <div class="card"><h3>Nothing to install</h3><p>One executable. It uses the audio, graphics and decoding built into Windows, with Ogg Vorbis support compiled in.</p></div>
     <div class="card"><h3>Remembers your setup</h3><p>Your music folder, volume, playlist, shuffle, repeat and chosen visualisations.</p></div>
   </div>
 
@@ -159,6 +161,7 @@
         <tr><td><kbd>Ctrl</kbd> + <kbd>S</kbd></td><td>Stop</td></tr>
         <tr><td><kbd>Ctrl</kbd> + <kbd>H</kbd> / <kbd>R</kbd></td><td>Shuffle / repeat mode</td></tr>
         <tr><td><kbd>Ctrl</kbd> + <kbd>O</kbd> / <kbd>F5</kbd></td><td>Open a folder / rescan it</td></tr>
+        <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> / <kbd>S</kbd></td><td>Import a playlist file / save the playlist to one</td></tr>
         <tr><td><kbd>Insert</kbd> / <kbd>Delete</kbd></td><td>Add selected tracks to the playlist / remove them from it</td></tr>
         <tr><td><kbd>Alt</kbd> + <kbd>&uarr;</kbd> / <kbd>&darr;</kbd></td><td>Move selected playlist tracks</td></tr>
         <tr><td><kbd>V</kbd> or <kbd>F9</kbd></td><td>Switch between library and visualiser</td></tr>
@@ -180,6 +183,7 @@
 
 <footer>
   <p>Spectrum, by <span class="float64">Float64</span>.</p>
+  <p>Includes libogg and libvorbis, &copy; Xiph.Org Foundation, under the BSD licence: <a href="THIRD_PARTY_NOTICES.txt">third-party notices</a>.</p>
   <p>Screenshots use computer-generated demo tracks with made-up artist and album names, except the Covers view, which shows a real music collection. Album artwork belongs to its respective owners.</p>
 </footer>
 
