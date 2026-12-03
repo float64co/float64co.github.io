@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spectrum: an audio player for Windows</title>
+<meta name="description" content="A small Windows audio player for WAV, MP3 and FLAC with library browsing, playlists and live visualisations.">
+<style>
+  /* IBM Plex Sans Bold Italic, (c) IBM Corp., SIL Open Font License 1.1.
+     Embedded subset holding only the characters of "Float64". */
+  @font-face {
+    font-family: "Plex Float64"; font-style: italic; font-weight: 700; font-display: swap;
+    src: url(data:font/woff2;base64,d09GMgABAAAAABC0ABIAAAAAHnwAABBTAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGhYbhAocgUQGYD9TVEFUVgBsCCoJnwMRDAqLJIk2CxwAATYCJAM0BCAFhE4HIAyBKBs4HDOSk1YPZKozMcYN/fHrz78fBOgf7yUPH5ILY8Kyeu7Y7qDzp2pvAESKVFgPHSIcHuYZdCDpzjP7vxNnKWqTg5JtQE6kKK1TvJB1IeG65uGi9lcXu+Kaaod+U/8IxO6IKE1IG1Lq1JllWvekIsbcycSFicsTl68WHr41888cEO1xuzkCmiaTA0RXQoUSnt9UlXWFRFWFsjr5+TnT/rQ3JocZgXBjqdv3f3rLf/ntAeeIe4TpoO2A2DjgtAcAIxZ2rCa8nrBqwzj7v8i66dboCF2SEDJuen/MigjAFjteIgw0tp0Ha3LpRC8tr20lfGTj8izeE8tjMyPD7NDqPOHo0R2/N+R19hTImbHledw1Yc8QXIoPQDMmVlgiFjaA7NGZ2lMnnVjC8SXXLbGh1K2xPlpFvMTSRCuUzWygusZvFrFlNUuSmdxI8f828O9GqT8a209Sv4SRd6GLqeq6VUNxhJDDNXGt3m1bsoV1TNJMKdmkEp8r1LjqllgJ7hbo6gUGhIdc6DqRjNwOaHghxBivHkeqxzkrba1uY6Num6Ut8ccaNPd3BFYsLrfGVQiru6dJK8Vkkiy/JIEpMoiA1tzxO5D+6Fa4SlUyQIzSluo7Vuo7COSPDQ5IrNSfI1OCOan0btl7nDdqUuuZRBudX5gjeHx5aATv+bW5ZVyxEIZShzWIVL6ZSLxprjZWmbqgVtoORA5EYoKs0FtRGD1KTiBf2DMZO2iEGWI0sUCXvfK6CiyQ1+Uh7cj+BcQ9RkWypZA2hmZIDaldRn5oJDBHVRqpKq4L5AqBrOri/7uRQR8ULoGIS3qatJNXNRGoMCCYDq7b541Frp+YXBURsH50dVIkIqZWh2ZFChJ/nCslCZEiamWBFMmM5qgQkSCvt0UXDAG7yBWdTt0ZR1VsOZBU0ilniFkWWFVKFH/eNtVbdVfdUbfUZXVOnVEnWqKv+wyxhCntsJVXHekpCV4B1FeVuYuoUr9Vv/pK+v+ksPrihfPn9u/bu2f3rp07tm/bumXzpo0b1q9bW11ZXlpcmJ+bnZmempwYHxsdGR4aHOjv6+3p7ursaG9rbWlqbKivq62prqqsKI8M+KFkOMi5Hw0rrHbDImd+OKqwGhU5p35FUbUbFjm9kQGVc6MuF6aeSKWsREUlBbqmQNft1nULU0+kUtYWOaOoon41KvLLJV7O1wZq10ykUrbIL1cGatdMpFK2yC+XeDlfm2OplC3yy5U5lkrZIidRrQxNM6mUQq2nofBoZ0Fjz3uCQGzm3Naznl4ZKqXnhyGF1Z8svZFZpE2GCs3OFrmP2VitmsoYO+4Lh1MSFRwStjkkrHsbD3zU0toQNFf2rMg9E5pWFZYH9jz+cNanhqADoL7Gzcw4RbxBic5YGDRvpVOowNrDzb8eJXzbqIrcC3bikf9h7kv+h+XaXCeMwR9W5s+Ci6o5sf5J/oe5uQbGSoxFAIQLCyxil/xyYYnLW3ldMrYPsQRoFxndgTPv2NgGbCBEWJNInyZSsWSCdYcA6ywJpSAkDtmPeVqKLUm5O0xwxhzmRnhWKc2Vw7CMy0E5FkdCen6t/hn24A5nbMDZX8b8iEu/F9XCz+PA935QymsmTCd3EtiAG+P2CQfBonjHEmVtJk/7w5vCe765Nn8ZsyMut+nW2hP3LkVee/F6hnW6mbkhoWvPX88aK/GS9FQA6VQuDZlZI5WVytpJkStWN8HgTqL1993nvqp9klSXrpqv1YwuKvq2nzaZq29Qy94kJreLnHr6vMNpQ29kSIGmQJ9TT3dvQUObJqOehmTqpgrBW8KXYg940dOeB5q/zF72XPTHNMTdCY3wBDv7FfaKpU+iROIPSPxr11jDQx+7DjcAVM7Mh/LKtgQdldhSgCfSB+xEKfsQL3KoPXs9mxT55dyXb2SzdwwUhCk4NwFfBmnbtWiliZKonP/tOJlY4sA1OCrbrpGoahtxOEWONbgaW9hSOadAA7ElUjlfr2cjWa2NG29xi0vjy9K10LUSOiud7aTd0KTIeZGzIg99z6RALtp7cN1dkdAHYJsGN1fQMv0ujvqhfccVQQMi8CIpurdyg7vAektCr4O1W+pVC6Nga+tLJJv1GfsXYVOeAdTTMSe75AVkDLdDu3MVRx/CcR/x6bqgoUA/pyYJFKRKt7dR9Imkz2wWbNbSfgMOEryNG3ojPx3bQNlQn9K+azsm3le7/lCoL2jfgdlIZSlIp41TNjuMDVIuV9IXWXwmCMRXRpHQWRkG7WfQWGgaID43SkmgcG4UXLU1C7pcbZaXhNna5Lhs65ZGEWs85pKilYGrdodKKi9amdJKGT4F+oLY0hCTzqEjbinQU7hqgcKU+un5zu4Yvsqw3RE0vHYCoHSJU3CSAUYBZI3KtjsSWo5lgxQOgm028Z1DbeTvNRmF+m53j4Nbztxh7yWMBWn3VpOhggSmUM7prURVAPwcCbMvABZp4kDrFOrVXVL6PPPvRdpDQdSXWUSMGVYFYgtDs2CMdBIav85IPHhMbJHxdL5Ym4LHfo9gSqE+b4DKhVGSMgNIrIJEMOPntzllabFbdPHgcZfLlesQNWTEEsT+yjomAxKHfZGB6AePg3iUFa8aEPF5lmJGjr20stSTXpZ48BiwNBOiudADvcsPuxdy6DrzFZUtrk3k4eafM0Nlg6MIa5O2O5FBSkzj1ZwJRcX7AfssBoULW1lGeJ5+Hz8cahiJC3iWnaOEha5ILvP65p9MakK5oC6QQ/H7Fqm0ObIjH2lbCq2vpZ8DdL12ZDd/0ejlO0YpVJGEjoSGrgVaZq7Ll/Z7iWoXPQMoZFU+RTal8GBgDzBieMY3DTEgjmck8IxPDPhnwXiMxzYZlPWCR8Qf6IiCJEdj16Hrmu1duuzMEDuWLz4XYb+U7U56lNL3u6X8lQll0KoKqJ/SD8pTpNvY72dh/Aft0RlJkcd4lzMwjEv7gVqIdHvt72cxxUVwcUIirshIGuChJ7qANE5G65WOdlFWUReCqXbRR5S9oCDtnOvWEvx7d7XOtsbp3RSm99BQ36JI3xIwd6Dppxngs2Qx9lA7YmUyIUZlFkSPaKgTGuh/1ev4EUU66WuSwO5Uub65Yd/PCFkBRP4gc2ClBCmUTDHL/iCzNNTT9eKGYj1VWpEYtdCjjXt8JW5WnUcZBLgwJrjLu5AZID3xfKxXJpChpWEKCfX0bVnWnY4oSiFxtz2P0kBLSESyc6O+H6D7mrGSPVlelVl39TDoZ1mROxcfYY8aY/DIUCrYdbQHH6Up5A8rGlWvLvBY4oPSr/Qchfpn/+tv6LOEd6HQa2iGPgv+kNydUXcQ82VG55AZXjVnRfOHmbEyPwMp8f89RAzE9f8oTNWay2KjnEC9o7/MnnL5zyoWfxVXc7/KAD5uKag4ttQ05wRogTAyTju4ss618HHbntg7TP5DRX65eDEOslwbTIC/yF58ExL4idELAxRo86K8ZYk3h5v/P2q7qQShT9ctrxxAcjfxxsE9PZSwemlh0Sp4ZL2FLCMpQghA+MyFnCjOQPBmSZmYXSwRIdmFFV44goYfeI63q/PexAVxhtYgYaxUy05xFcPwpDJ2qkuSJbMSw1R5XS7XKZDuKBdFRmRE9iMqqsy7Bf/xWCQ8i8TMaSAj9OHsJSENooTVXxw843hXCuU0drokwMEpTs4tNUJQsCisUs3sDk175qlhgOUdTYQkaCJWiRWsi3VJ/okqIsxnXZKWUqfXXxzcNKMDB6XVAA4OAp2lA6DZSnbVMnUXAYBdsOiQXBZWBmTDIGzwzWvZA0AQjJW0WimIiAAzIhxG6ysrNYoGJIc6KD7H5m6lKCi9heLzd7G5e+n33nsP+d7xRx7kRXW+K/TRM7Rn64nLUHzJlKzbBuZsP4woNt5I1aIqVCq+O2Zn+++AOdv83r59W+Z7w3o2bsTmWmTT9OOXNPw1py5WQg/yHaU9qASVQC9CsFZTQpbo7Wugh/S0Ii8qgRVeVFkvxtsND3r79m2J5eiNJ8j3DpizybyL/cInJ+mNW8tch+LDYw5Y4Vor9EAPy/wyDyypvLl7W6mdd968CEUP3750WDYevYJ8t8AcM+IoLdyfOALFQ37r1oE5h9F0x5V+Wwy5ieQbX6a81KPq4NBglQGPVvyWmzo27lNH0RDGm6XLTe6tGT1seNqoLLmhYlnRtlGxKvrqn/iiKl1+hnWSf/TSy5pUWzxJ/fGKe78mjA5S0IpZ05bNHD9W+xtKqObj61MpN6/NyOzuHJOErmgdyWvSs3paGN0XVnHQWE04oY0gbOcJuP5fjtmk9Y55Faei7EO1WZbeIKY8y+CdRy9vt/a2j4qs9T+42nfpnG12UMAmzDYbsx1abF8Y5zer8eyxijtl1t7SxJXfOi+6nawStffP6jIFxenLajcsnJoW9qJyxMq2RsGWKcCd1yJyve1lmgjHkcyGie6Efpfq11p7MAy/HuVSfVJnD0JhN4IDM6o1qUcMBbc+6Iv6KkqXFpmbRk1Qtk9wPkxKSEkfhYy2Bs649LMVtUX85v8TfRWBNPdeeGhISlZEdDr1YCilUuhZijqfprAp9Lzzi2pN6hFDwa0P+qK+itKlReamUROU7ROci+QJKemjkNHWwBmXfraitojf/H+iryKQ5t4LDw1JyYqITqceDKVUCj1LUefTFDaFnncCAMB5JUZgAAqAi4838LFxCVQAZic5Tk0xDIlBgUSCQyZQuAA4juMMvMHojjcY3QY+Nu48xKCgUgiA4+Jj4xLULmQFSEC4MIHA15Ogs5gNaohBwSAToEzQgRiO4wy8gY+PjUsgFWq1XC6zM2SEAHAR7hiKZxogriRIEscRkmubynUDz8faE7NZB/Rh2OdhWFhYAAwASIAEkC53THW10c25Lg3ElVotjssxLQM0moz3X+j0IDjYYnEgB9AJ6FaV1/yMCdxWQOCWAB1+bArnJwYUkrtqdaP/UUH8eycfvOs3/799C18duNc+8PHAL8QAMQN48BrGBTdRwBDs7/mUu3+4X3q7vX7xGTC0EPEFQw6SJhIwZCppYg6bzCdWOghyepMv7JhiijZh9/wSU0j+sfQghAv8OPgGQF44hTyHelPYVRtC+ItjuHeANccpRmRBoqiSJbEiQ/aiiZ+yNyVYsg+JPJZ9yWMNQ4drKVhL5BKMKRfiT4ZcRCDxcgnBBEulbujmYLA30CrzDLDNHpuoardqL3DACi1sA3UBqIuWugzwYF36gB1qKDRr7zPPHqvs6PH7FMzcq2xQwKjpZQoZpIM+ummhnyGz4UVOGGWWLfbJZ+0jxIwrLAKLtrbZwqCUAkoooth0GcBlWOOMIw3Li07UWievVoz9YLifIqitpr7DqTSYpITBG6vpGQ0QqHuWWqBLzerG1IsY9xF9kX0ZlD1ikQUKBvNLef5brzyftH25X7WpOsIMV2FjoSrEDFZBZqAK16E6WAfqANNf+Zm+ysf0Vl6mVGIM5a99tbeWGh2O18fv2XXbByEeMWbrfePnGem1/IfGLXHLyh7dfvimYafle8tCOccdLiEe6Ov375PS0ms9GnW89oKUFu2SsnXY4fL2eqBbsC0p9Lng8Q==) format("woff2");
+  }
+  .float64 { font-family: "Plex Float64", "IBM Plex Sans", sans-serif; font-style: italic; font-weight: 700; }
+  :root {
+    --bg: #0c0e14; --panel: #151925; --line: #272d3d; --text: #e8ecf7; --muted: #a3abc0;
+    --accent: #4fe0f5; --accent2: #088ce0;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Segoe UI", system-ui, sans-serif; }
+  main, header, footer { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  a { color: var(--accent); }
+  header { text-align: center; padding-top: 72px; }
+  h1 {
+    font-size: clamp(44px, 8vw, 76px); margin: 0; letter-spacing: -1px; line-height: 1.1;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  h2 { font-size: 28px; margin: 72px 0 8px; }
+  h3 { font-size: 18px; margin: 0 0 6px; }
+  p { margin: 0 0 14px; }
+  .lead { font-size: 20px; color: #dedede; max-width: 640px; margin: 14px auto 28px; }
+  .download {
+    display: inline-block; padding: 14px 30px; border-radius: 999px; font-weight: 600; font-size: 18px;
+    background: var(--accent); color: #06222a; text-decoration: none;
+  }
+  .download:hover, .download:focus-visible { background: #8aeefb; }
+  .meta { font-size: 14px; color: var(--muted); margin-top: 12px; }
+  figure { margin: 24px 0 0; }
+  figure img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+  figcaption { color: var(--muted); font-size: 14px; padding: 8px 2px 0; }
+  header figure { margin-top: 48px; text-align: left; }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 24px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .card p { color: var(--muted); margin: 0; font-size: 15px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 15px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  kbd {
+    font: 13px Consolas, monospace; background: var(--panel); border: 1px solid var(--line);
+    border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; white-space: nowrap;
+  }
+  code { font-family: Consolas, monospace; font-size: .92em; }
+  .closing { text-align: center; margin-top: 80px; }
+  footer { color: var(--muted); font-size: 14px; text-align: center; padding-top: 48px; padding-bottom: 48px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Spectrum</h1>
+  <p class="lead">A small, fast audio player for Windows. Browse your WAV, MP3 and FLAC collection by folder or by tag, build playlists, and watch the music.</p>
+  <a class="download" href="spectrum.exe" download>Download spectrum.exe</a>
+  <p class="meta">Windows 10 or 11, 64-bit &middot; 431 KB &middot; a single file, no installer</p>
+  <figure>
+    <a href="screenshots/combined.png"><img src="screenshots/combined.png" width="1600" height="1020" alt="Spectrum showing the spectrum curve, waveform, mel spectrogram and stereo vectorscope together"></a>
+    <figcaption>All four visualisations combined.</figcaption>
+  </figure>
+</header>
+
+<main>
+  <h2>Your library, your way</h2>
+  <p>Point it at a folder and it searches all the subfolders. Switch between the <strong>Folders</strong>, <strong>Artists</strong>, <strong>Albums</strong>, <strong>Genres</strong> and <strong>Years</strong> tabs, and click any column to sort.</p>
+  <div class="pair">
+    <figure>
+      <a href="screenshots/library.png"><img src="screenshots/library.png" width="1600" height="1020" loading="lazy" alt="Library view organised by folder, with a track list"></a>
+      <figcaption>Browsing by folder.</figcaption>
+    </figure>
+    <figure>
+      <a href="screenshots/artists.png"><img src="screenshots/artists.png" width="1600" height="1020" loading="lazy" alt="Library view organised by artist and album"></a>
+      <figcaption>Browsing by artist and album, read from the files' tags.</figcaption>
+    </figure>
+  </div>
+
+  <h2>Playlists</h2>
+  <p>Add tracks or whole folders from the library, or drop them in from Explorer. Drag across rows to select several, drag a selection to reorder it, or click a column header to sort. The playlist is saved between runs.</p>
+  <figure>
+    <a href="screenshots/playlist.png"><img src="screenshots/playlist.png" width="1600" height="1020" loading="lazy" alt="Playlist tab with nine tracks, the first one playing"></a>
+    <figcaption>While the playlist has tracks, playback follows it.</figcaption>
+  </figure>
+
+  <h2>See the sound</h2>
+  <p>Choose one visualisation or combine them from the <strong>View</strong> menu.</p>
+  <figure>
+    <a href="screenshots/spectrum.png"><img src="screenshots/spectrum.png" width="1600" height="1020" loading="lazy" alt="Spectrum curve with frequency gridlines and a tooltip reading 881 Hz"></a>
+    <figcaption><strong>Spectrum.</strong> A high-resolution curve in true dB with a held-peak line. Hover for frequency and level; pause to freeze it.</figcaption>
+  </figure>
+  <div class="pair">
+    <figure>
+      <a href="screenshots/mel.png"><img src="screenshots/mel.png" width="1600" height="1020" loading="lazy" alt="Scrolling mel spectrogram"></a>
+      <figcaption><strong>Mel spectrogram.</strong> The last eight seconds, scrolling.</figcaption>
+    </figure>
+    <figure>
+      <a href="screenshots/stereo.png"><img src="screenshots/stereo.png" width="1600" height="1020" loading="lazy" alt="Stereo vectorscope with left and right level meters and a correlation bar"></a>
+      <figcaption><strong>Stereo.</strong> Vectorscope, green-to-red level meters and phase correlation.</figcaption>
+    </figure>
+  </div>
+  <figure>
+    <a href="screenshots/fullscreen.png"><img src="screenshots/fullscreen.png" width="1600" height="1000" loading="lazy" alt="Fullscreen visualiser with track title, artist and progress"></a>
+    <figcaption><strong>Fullscreen.</strong> Press <kbd>F11</kbd> or double-click the visualiser.</figcaption>
+  </figure>
+
+  <h2>Also included</h2>
+  <div class="cards">
+    <div class="card"><h3>Shuffle and repeat</h3><p>Shuffle plays every track once per pass. Repeat off, one, or the whole queue.</p></div>
+    <div class="card"><h3>Reads your tags</h3><p>ID3v1 and ID3v2 in MP3, Vorbis comments in FLAC, and INFO or ID3 data in WAV.</p></div>
+    <div class="card"><h3>Nothing to install</h3><p>One executable that uses the audio, graphics and decoding built into Windows.</p></div>
+    <div class="card"><h3>Remembers your setup</h3><p>Your music folder, volume, playlist, shuffle, repeat and chosen visualisations.</p></div>
+  </div>
+
+  <h2>Keyboard shortcuts</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Key</th><th>Action</th></tr></thead>
+      <tbody>
+        <tr><td><kbd>Space</kbd></td><td>Play or pause</td></tr>
+        <tr><td><kbd>Ctrl</kbd> + <kbd>&larr;</kbd> / <kbd>&rarr;</kbd></td><td>Previous or next track</td></tr>
+        <tr><td><kbd>Ctrl</kbd> + <kbd>S</kbd></td><td>Stop</td></tr>
+        <tr><td><kbd>Ctrl</kbd> + <kbd>H</kbd> / <kbd>R</kbd></td><td>Shuffle / repeat mode</td></tr>
+        <tr><td><kbd>Ctrl</kbd> + <kbd>O</kbd> / <kbd>F5</kbd></td><td>Open a folder / rescan it</td></tr>
+        <tr><td><kbd>Insert</kbd> / <kbd>Delete</kbd></td><td>Add selected tracks to the playlist / remove them from it</td></tr>
+        <tr><td><kbd>Alt</kbd> + <kbd>&uarr;</kbd> / <kbd>&darr;</kbd></td><td>Move selected playlist tracks</td></tr>
+        <tr><td><kbd>F9</kbd></td><td>Switch between library and visualiser</td></tr>
+        <tr><td><kbd>Ctrl</kbd> + <kbd>1</kbd> to <kbd>4</kbd></td><td>Toggle spectrum, waveform, spectrogram, stereo</td></tr>
+        <tr><td><kbd>F8</kbd></td><td>Show only the next visualisation</td></tr>
+        <tr><td><kbd>F11</kbd> / <kbd>Esc</kbd></td><td>Enter / leave fullscreen</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Getting started</h2>
+  <p>Run <code>spectrum.exe</code>, choose <strong>File &gt; Open folder</strong> (or drop a folder on the window), then double-click a track.</p>
+  <p>The program is not code-signed, so Windows SmartScreen may warn you the first time you run a downloaded copy. Windows &ldquo;N&rdquo; editions also need Microsoft's Media Feature Pack to play audio.</p>
+
+  <div class="closing">
+    <a class="download" href="spectrum.exe" download>Download spectrum.exe</a>
+  </div>
+</main>
+
+<footer>
+  <p>Spectrum, by <span class="float64">Float64</span>.</p>
+  <p>Screenshots use computer-generated demo tracks with made-up artist and album names.</p>
+</footer>
+
+</body>
+</html>
