@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Neon Swarm</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; }
+  body { font-family: ui-monospace, Menlo, Consolas, monospace; color: #cff; }
+  canvas { display: block; }
+  #hud { position: fixed; inset: 0 0 auto 0; display: flex; justify-content: space-between; padding: 12px 18px; font-size: 15px; pointer-events: none; text-shadow: 0 0 8px #0ff; }
+  #hud b { font-size: 22px; color: #fff; }
+  #hud div:nth-child(2) { text-align: center; }
+  #hud div:nth-child(3) { text-align: right; }
+  #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; background: rgba(0,0,8,.55); cursor: pointer; }
+  #overlay.hidden { display: none; }
+  h1 { margin: 0 0 12px; font-size: clamp(34px, 8vw, 80px); letter-spacing: .15em; color: #fff; text-shadow: 0 0 10px #0ff, 0 0 30px #08f, 0 0 60px #f0f; }
+  #overlay p { margin: 5px; line-height: 1.6; text-shadow: 0 0 6px #08f; }
+  #go { margin-top: 22px !important; font-size: 20px; color: #ff6; animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: .35; } }
+  .touchbtn { position: fixed; display: none; top: 64px; width: 56px; height: 56px; border-radius: 50%; border: 2px solid #0ff; background: rgba(0,40,60,.5); color: #cff; font: inherit; }
+  #bombBtn { right: 14px; }
+  #pauseBtn { left: 14px; }
+  body.touch .touchbtn { display: block; }
+  .stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; border: 2px solid rgba(0,255,255,.35); pointer-events: none; display: none; }
+  .stick i { position: absolute; left: 33px; top: 33px; width: 44px; height: 44px; border-radius: 50%; background: rgba(0,255,255,.35); }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="hud">
+  <div>SCORE<br><b id="score">0</b><br>HI <span id="hi">0</span></div>
+  <div>MULTIPLIER<br><b id="mult">x1</b></div>
+  <div>LIVES <span id="lives">3</span><br>BOMBS <span id="bombs">3</span></div>
+</div>
+<button class="touchbtn" id="pauseBtn">II</button>
+<button class="touchbtn" id="bombBtn">BOMB</button>
+<div class="stick" id="stickL"><i></i></div>
+<div class="stick" id="stickR"><i></i></div>
+<div id="overlay">
+  <h1 id="title">NEON SWARM</h1>
+  <p id="msg"></p>
+  <p>WASD move &nbsp;·&nbsp; mouse aim + hold to fire (or arrow keys)<br>
+     SPACE / right click: bomb &nbsp;·&nbsp; P / Esc: pause &nbsp;·&nbsp; M: mute<br>
+     Gamepad: twin sticks, bumpers bomb &nbsp;·&nbsp; Touch: two thumbs</p>
+  <p id="go">click or tap to play</p>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const $ = id => document.getElementById(id);
+const HW = 40, HH = 26;                 // arena half extents
+const STEP = 1 / 120;
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const TAU = Math.PI * 2;
+
+// ---------------------------------------------------------------- renderer
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(55, 1, 1, 500);
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 1.25, 0.5, 0.05);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+let camDist = 60;
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h);
+  composer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  // show most of the arena; the camera pans to cover the rest
+  camDist = clamp(Math.max(HH * 0.9 / t, HW * 0.78 / (t * camera.aspect)), 45, 95);
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------------------------------------------------------------- shapes
+// Thick outlines built from quads, so lines have real width everywhere.
+function outline(paths, width = 0.18) {
+  const pos = [];
+  for (const path of paths) {
+    for (let i = 0; i < path.length - 1; i++) {
+      const [ax, ay] = path[i], [bx, by] = path[i + 1];
+      const len = Math.hypot(bx - ax, by - ay) || 1;
+      const ux = (bx - ax) / len * width / 2, uy = (by - ay) / len * width / 2;
+      const a1 = [ax - ux - uy, ay - uy + ux, 0], a2 = [ax - ux + uy, ay - uy - ux, 0];
+      const b1 = [bx + ux - uy, by + uy + ux, 0], b2 = [bx + ux + uy, by + uy - ux, 0];
+      pos.push(...a1, ...a2, ...b1, ...b1, ...a2, ...b2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  return g;
+}
+const poly = (n, r, rot = 0) => Array.from({ length: n + 1 }, (_, i) =>
+  [Math.cos(rot + i / n * TAU) * r, Math.sin(rot + i / n * TAU) * r]);
+const mat = color => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+
+const GEO = {
+  ship: outline([[[1.3, 0], [-0.4, 1.1], [-1.1, 0.5], [-0.1, 0], [-1.1, -0.5], [-0.4, -1.1], [1.3, 0]]], 0.2),
+  bullet: outline([[[0.6, 0], [-0.4, 0.22], [-0.15, 0], [-0.4, -0.22], [0.6, 0]]], 0.14),
+  wanderer: outline([[[0, 0], [1.2, 0], [0.6, 0.6], [0, 0], [0, 1.2], [-0.6, 0.6], [0, 0], [-1.2, 0], [-0.6, -0.6], [0, 0], [0, -1.2], [0.6, -0.6], [0, 0]]]),
+  seeker: outline([poly(4, 1.2), poly(4, 0.6)]),
+  dodger: outline([[[-.85, -.85], [.85, -.85], [.85, .85], [-.85, .85], [-.85, -.85]], poly(4, 0.85)]),
+  splitter: outline([[[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1], [1, 1]], [[1, -1], [-1, 1]]]),
+  shard: outline([[[-.55, -.55], [.55, -.55], [.55, .55], [-.55, .55], [-.55, -.55]]], 0.14),
+  dart: outline([[[1.4, 0], [-0.9, 0.7], [-0.4, 0], [-0.9, -0.7], [1.4, 0]]]),
+  well: outline([poly(24, 1.5), poly(24, 1.0)], 0.22),
+  gem: outline([[[0.45, 0], [0, 0.25], [-0.45, 0], [0, -0.25], [0.45, 0]]], 0.12),
+  ring: outline([poly(48, 1)], 0.04),
+};
+
+const TYPES = {
+  wanderer: { color: 0xb040ff, r: 0.9, hp: 1, score: 25, gems: 1 },
+  seeker:   { color: 0x20d0ff, r: 0.9, hp: 1, score: 50, gems: 1 },
+  dodger:   { color: 0x30ff50, r: 0.85, hp: 1, score: 100, gems: 2 },
+  splitter: { color: 0xff40a0, r: 1.0, hp: 1, score: 100, gems: 2 },
+  shard:    { color: 0xff40a0, r: 0.6, hp: 1, score: 50, gems: 1 },
+  dart:     { color: 0xff9020, r: 0.8, hp: 1, score: 75, gems: 1 },
+  well:     { color: 0xff2020, r: 1.5, hp: 12, score: 500, gems: 6 },
+};
+
+// ---------------------------------------------------------------- warping grid
+const SP = 2, GX = HW * 2 / SP + 1, GY = HH * 2 / SP + 1;
+const nodes = [];
+for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
+  const x = -HW + i * SP, y = -HH + j * SP;
+  nodes.push({ hx: x, hy: y, x, y, z: 0, vx: 0, vy: 0, vz: 0, fixed: i === 0 || j === 0 || i === GX - 1 || j === GY - 1 });
+}
+const links = [];
+for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
+  const k = j * GX + i;
+  if (i < GX - 1) links.push([k, k + 1]);
+  if (j < GY - 1) links.push([k, k + GX]);
+}
+const gridGeo = new THREE.BufferGeometry();
+const gridPos = new Float32Array(links.length * 6);
+gridGeo.setAttribute('position', new THREE.BufferAttribute(gridPos, 3).setUsage(THREE.DynamicDrawUsage));
+const grid = new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({ color: 0x2a3cc0, transparent: true, opacity: 0.55 }));
+grid.frustumCulled = false;
+scene.add(grid);
+
+const border = new THREE.Mesh(outline([[[-HW, -HH], [HW, -HH], [HW, HH], [-HW, HH], [-HW, -HH]]], 0.35), mat(0x40a0ff));
+scene.add(border);
+
+// positive force pushes away, negative pulls in
+function ripple(x, y, force, radius) {
+  const i0 = Math.max(0, Math.floor((x - radius + HW) / SP)), i1 = Math.min(GX - 1, Math.ceil((x + radius + HW) / SP));
+  const j0 = Math.max(0, Math.floor((y - radius + HH) / SP)), j1 = Math.min(GY - 1, Math.ceil((y + radius + HH) / SP));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const n = nodes[j * GX + i];
+    const dx = n.x - x, dy = n.y - y, d = Math.hypot(dx, dy);
+    if (n.fixed || d > radius) continue;
+    const f = force * (1 - d / radius);
+    n.vx += dx / (d + 0.5) * f;
+    n.vy += dy / (d + 0.5) * f;
+    n.vz -= Math.abs(f) * 0.6;
+  }
+}
+
+function updateGrid(dt) {
+  for (const [a, b] of links) {
+    const p = nodes[a], q = nodes[b];
+    // spring on the displacement from rest, which keeps the lattice stable
+    const dx = (q.x - q.hx) - (p.x - p.hx), dy = (q.y - q.hy) - (p.y - p.hy), dz = q.z - p.z;
+    const k = 90 * dt;
+    p.vx += dx * k; p.vy += dy * k; p.vz += dz * k;
+    q.vx -= dx * k; q.vy -= dy * k; q.vz -= dz * k;
+  }
+  const damp = Math.exp(-3.5 * dt);
+  for (const n of nodes) {
+    if (n.fixed) continue;
+    n.vx += (n.hx - n.x) * 25 * dt; n.vy += (n.hy - n.y) * 25 * dt; n.vz -= n.z * 25 * dt;
+    n.vx *= damp; n.vy *= damp; n.vz *= damp;
+    n.x = clamp(n.x + n.vx * dt, -HW, HW); n.y = clamp(n.y + n.vy * dt, -HH, HH); n.z = clamp(n.z + n.vz * dt, -12, 12);
+  }
+  let o = 0;
+  for (const [a, b] of links) {
+    for (const n of [nodes[a], nodes[b]]) { gridPos[o++] = n.x; gridPos[o++] = n.y; gridPos[o++] = n.z - 0.3; }
+  }
+  gridGeo.attributes.position.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------- particles
+const MAXP = 4000;
+const parts = Array.from({ length: MAXP }, () => ({ life: 0, max: 1, x: 0, y: 0, vx: 0, vy: 0, r: 0, g: 0, b: 0 }));
+const pPos = new Float32Array(MAXP * 6), pCol = new Float32Array(MAXP * 6);
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
+pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3).setUsage(THREE.DynamicDrawUsage));
+const pLines = new THREE.LineSegments(pGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+pLines.frustumCulled = false;
+scene.add(pLines);
+let pNext = 0;
+const tmpColor = new THREE.Color();
+function burst(x, y, color, count, speed) {
+  tmpColor.set(color);
+  for (let i = 0; i < count; i++) {
+    const p = parts[pNext = (pNext + 1) % MAXP];
+    const a = rand(0, TAU), s = speed * rand(0.25, 1);
+    p.x = x; p.y = y; p.vx = Math.cos(a) * s; p.vy = Math.sin(a) * s;
+    p.life = p.max = rand(0.4, 1.1);
+    p.r = tmpColor.r; p.g = tmpColor.g; p.b = tmpColor.b;
+  }
+}
+function updateParticles(dt) {
+  const drag = Math.exp(-2.8 * dt);
+  for (let i = 0; i < MAXP; i++) {
+    const p = parts[i], o = i * 6;
+    if (p.life <= 0) { pPos.fill(0, o, o + 6); pCol.fill(0, o, o + 6); continue; }
+    p.life -= dt; p.vx *= drag; p.vy *= drag;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    if (Math.abs(p.x) > HW) { p.x = clamp(p.x, -HW, HW); p.vx *= -1; }
+    if (Math.abs(p.y) > HH) { p.y = clamp(p.y, -HH, HH); p.vy *= -1; }
+    const a = clamp(p.life / p.max * 1.6, 0, 1);
+    pPos.set([p.x, p.y, 0, p.x - p.vx * 0.05, p.y - p.vy * 0.05, 0], o);
+    pCol.set([p.r * a, p.g * a, p.b * a, p.r * a * 0.2, p.g * a * 0.2, p.b * a * 0.2], o);
+  }
+  pGeo.attributes.position.needsUpdate = true;
+  pGeo.attributes.color.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------- audio
+let ac, master, muted = false;
+function initAudio() {
+  if (!ac) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    ac = new AC();
+    master = ac.createGain();
+    master.gain.value = muted ? 0 : 0.25;
+    master.connect(ac.destination);
+  }
+  ac.resume();
+}
+const lastPlayed = {};
+function tone(name, f0, f1, dur, type = 'square', vol = 0.3, gap = 0.04) {
+  if (!ac || muted) return;
+  const t = ac.currentTime;
+  if (t - (lastPlayed[name] || 0) < gap) return;
+  lastPlayed[name] = t;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(master);
+  o.start(t); o.stop(t + dur);
+}
+const sfx = {
+  shoot: () => tone('shoot', 880, 220, 0.07, 'square', 0.07, 0.08),
+  boom:  () => tone('boom', 220, 30, 0.3, 'sawtooth', 0.35),
+  gem:   () => tone('gem', 900, 1800, 0.08, 'sine', 0.25),
+  spawn: () => tone('spawn', 200, 700, 0.25, 'triangle', 0.25, 0.15),
+  hit:   () => tone('hit', 150, 90, 0.08, 'square', 0.2),
+  die:   () => tone('die', 500, 25, 1.2, 'sawtooth', 0.7),
+  bomb:  () => tone('bomb', 90, 20, 1.0, 'sawtooth', 0.8),
+  extra: () => tone('extra', 440, 1760, 0.5, 'triangle', 0.5),
+};
+
+// ---------------------------------------------------------------- state
+const ship = { mesh: new THREE.Mesh(GEO.ship, mat(0xffffff)), x: 0, y: 0, vx: 0, vy: 0, a: 0, cool: 0, invuln: 0, dead: 0 };
+scene.add(ship.mesh);
+let enemies = [], bullets = [], gems = [], rings = [];
+let score, mult, lives, bombs, time, spawnTimer, waveTimer, nextLife, nextBomb, shake = 0;
+let mode = 'title';
+let hi = 0;
+try { hi = +localStorage.getItem('neonswarm.hi') || 0; } catch {}
+
+function clearList(list) { for (const e of list) scene.remove(e.mesh); list.length = 0; }
+
+function newGame() {
+  [enemies, bullets, gems].forEach(clearList);
+  score = 0; mult = 1; lives = 3; bombs = 3; time = 0; spawnTimer = 1; waveTimer = 18;
+  nextLife = 50000; nextBomb = 75000;
+  Object.assign(ship, { x: 0, y: 0, vx: 0, vy: 0, a: Math.PI / 2, cool: 0, invuln: 2, dead: 0 });
+  mode = 'play';
+  hud();
+}
+
+function hud() {
+  $('score').textContent = (score || 0).toLocaleString();
+  $('hi').textContent = hi.toLocaleString();
+  $('mult').textContent = 'x' + (mult || 1);
+  $('lives').textContent = lives ?? 3;
+  $('bombs').textContent = bombs ?? 3;
+}
+
+function addScore(n) {
+  score += n * mult;
+  while (score >= nextLife) { lives++; nextLife += 100000; sfx.extra(); }
+  while (score >= nextBomb) { bombs++; nextBomb += 100000; sfx.extra(); }
+  if (score > hi) hi = score;
+  hud();
+}
+
+function saveHi() { try { localStorage.setItem('neonswarm.hi', hi); } catch {} }
+
+function spawnEnemy(type, x, y, warm = 0.9) {
+  if (enemies.length >= 140) return;
+  if (x === undefined) {
+    do { x = rand(-HW + 2, HW - 2); y = rand(-HH + 2, HH - 2); } while (Math.hypot(x - ship.x, y - ship.y) < 15);
+  }
+  const t = TYPES[type];
+  const mesh = new THREE.Mesh(GEO[type], mat(t.color));
+  mesh.position.set(x, y, 0);
+  scene.add(mesh);
+  const a = rand(0, TAU);
+  enemies.push({ type, ...t, mesh, x, y, vx: Math.cos(a) * 5, vy: Math.sin(a) * 5, a, warm, age: rand(0, 10), fed: 0, dead: false });
+  if (warm > 0) { ripple(x, y, -8, 6); sfx.spawn(); }
+}
+
+function killEnemy(e, reward = true) {
+  if (e.dead) return;
+  e.dead = true;
+  scene.remove(e.mesh);
+  burst(e.x, e.y, e.color, e.type === 'well' ? 250 : 55, e.type === 'well' ? 55 : 34);
+  ripple(e.x, e.y, e.type === 'well' ? 40 : 14, e.type === 'well' ? 18 : 8);
+  shake = Math.min(1.5, shake + (e.type === 'well' ? 1 : 0.12));
+  sfx.boom();
+  if (!reward) return;
+  addScore(e.score);
+  for (let i = 0; i < e.gems; i++) {
+    const mesh = new THREE.Mesh(GEO.gem, mat(0x80ff40));
+    scene.add(mesh);
+    gems.push({ mesh, x: e.x, y: e.y, vx: rand(-10, 10), vy: rand(-10, 10), life: 6 });
+  }
+  if (e.type === 'splitter') for (let i = 0; i < 3; i++) {
+    const a = i / 3 * TAU;
+    spawnEnemy('shard', clamp(e.x + Math.cos(a) * 1.5, -HW + 1, HW - 1), clamp(e.y + Math.sin(a) * 1.5, -HH + 1, HH - 1), 0.25);
+  }
+}
+
+function shockwave(x, y, color) {
+  const mesh = new THREE.Mesh(GEO.ring, mat(color));
+  mesh.position.set(x, y, 0);
+  scene.add(mesh);
+  rings.push({ mesh, t: 0 });
+}
+
+function useBomb() {
+  if (mode !== 'play' || ship.dead > 0 || bombs <= 0) return;
+  bombs--;
+  for (const e of [...enemies]) killEnemy(e, e.type !== 'splitter');
+  ripple(ship.x, ship.y, 60, 40);
+  shockwave(ship.x, ship.y, 0xffffff);
+  shake = 2; spawnTimer = Math.max(spawnTimer, 1.5);
+  sfx.bomb();
+  hud();
+}
+
+function die() {
+  lives--; mult = 1; ship.dead = 2;
+  burst(ship.x, ship.y, 0xffffff, 300, 60);
+  burst(ship.x, ship.y, 0xffc040, 200, 35);
+  ripple(ship.x, ship.y, 55, 25);
+  shake = 2.5;
+  sfx.die();
+  for (const e of [...enemies]) killEnemy(e, false);
+  clearList(bullets); clearList(gems);
+  saveHi();
+  hud();
+}
+
+// ---------------------------------------------------------------- input
+const keys = new Set();
+const mouse = { x: 0, y: 0, down: false, used: false };
+const touch = { l: null, r: null };
+const pad = { mx: 0, my: 0, ax: 0, ay: 0, prev: [] };
+
+addEventListener('keydown', e => {
+  if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+  keys.add(e.code);
+  if (e.repeat) return;
+  if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
+  else if (e.code === 'KeyM') { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.25; }
+  else if (mode !== 'play' && (e.code === 'Enter' || e.code === 'Space')) start();
+  else if (e.code === 'Space') useBomb();
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => { keys.clear(); mouse.down = false; if (mode === 'play') togglePause(); });
+addEventListener('contextmenu', e => e.preventDefault());
+
+const canvas = renderer.domElement;
+canvas.addEventListener('pointerdown', e => {
+  initAudio();
+  if (e.pointerType === 'touch') {
+    document.body.classList.add('touch');
+    const side = e.clientX < innerWidth / 2 ? 'l' : 'r';
+    if (!touch[side]) touch[side] = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0 };
+    drawSticks();
+  } else if (e.button === 2) useBomb();
+  else if (e.button === 0) { mouse.down = true; trackMouse(e); }
+});
+function trackMouse(e) {
+  mouse.x = e.clientX / innerWidth * 2 - 1;
+  mouse.y = -(e.clientY / innerHeight * 2 - 1);
+  mouse.used = true;
+}
+addEventListener('pointermove', e => {
+  if (e.pointerType !== 'touch') return trackMouse(e);
+  for (const s of [touch.l, touch.r]) if (s && s.id === e.pointerId) {
+    let dx = (e.clientX - s.ox) / 50, dy = -(e.clientY - s.oy) / 50;
+    const d = Math.hypot(dx, dy);
+    if (d > 1) { dx /= d; dy /= d; }
+    s.x = dx; s.y = dy;
+  }
+  drawSticks();
+});
+function release(e) {
+  if (e.pointerType !== 'touch') { if (e.button === 0) mouse.down = false; return; }
+  for (const k of ['l', 'r']) if (touch[k]?.id === e.pointerId) touch[k] = null;
+  drawSticks();
+}
+addEventListener('pointerup', release);
+addEventListener('pointercancel', release);
+function drawSticks() {
+  for (const [k, el] of [['l', $('stickL')], ['r', $('stickR')]]) {
+    const s = touch[k];
+    el.style.display = s ? 'block' : 'none';
+    if (!s) continue;
+    el.style.left = s.ox + 'px'; el.style.top = s.oy + 'px';
+    el.firstChild.style.transform = `translate(${s.x * 45}px, ${-s.y * 45}px)`;
+  }
+}
+$('bombBtn').addEventListener('pointerdown', useBomb);
+$('pauseBtn').addEventListener('pointerdown', () => togglePause());
+$('overlay').addEventListener('pointerup', e => {
+  if (e.pointerType === 'touch') document.body.classList.add('touch');
+  start();
+});
+
+function pollPad() {
+  pad.mx = pad.my = pad.ax = pad.ay = 0;
+  const g = [...(navigator.getGamepads?.() || [])].find(p => p);
+  if (!g) return;
+  const dz = (x, y) => Math.hypot(x, y) > 0.2 ? [x, -y] : [0, 0];
+  [pad.mx, pad.my] = dz(g.axes[0] || 0, g.axes[1] || 0);
+  [pad.ax, pad.ay] = dz(g.axes[2] || 0, g.axes[3] || 0);
+  const pressed = g.buttons.map(b => b.pressed);
+  const hit = i => pressed[i] && !pad.prev[i];
+  if (hit(9)) mode === 'play' || mode === 'pause' ? togglePause() : start();
+  else if (hit(0) && mode !== 'play') start();
+  else if (hit(4) || hit(5) || hit(6) || hit(7)) useBomb();
+  pad.prev = pressed;
+}
+
+function showOverlay(title, msg, go) {
+  $('title').textContent = title; $('msg').textContent = msg; $('go').textContent = go;
+  $('overlay').classList.remove('hidden');
+}
+let overAt = 0;
+function start() {
+  initAudio();
+  if (mode === 'play') return;
+  if (mode === 'over' && performance.now() - overAt < 800) return;
+  if (mode === 'pause') mode = 'play'; else newGame();
+  $('overlay').classList.add('hidden');
+}
+function togglePause() {
+  if (mode === 'pause') return start();
+  if (mode !== 'play') return;
+  mode = 'pause';
+  saveHi();
+  showOverlay('PAUSED', '', 'click or press P to resume');
+}
+
+const raycaster = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hitPoint = new THREE.Vector3();
+function readControls() {
+  let mx = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + pad.mx + (touch.l?.x || 0);
+  let my = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + pad.my + (touch.l?.y || 0);
+  const m = Math.hypot(mx, my);
+  if (m > 1) { mx /= m; my /= m; }
+  let ax = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0) + pad.ax;
+  let ay = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0) + pad.ay;
+  if (touch.r && Math.hypot(touch.r.x, touch.r.y) > 0.25) { ax += touch.r.x; ay += touch.r.y; }
+  if (!ax && !ay && mouse.down) {
+    raycaster.setFromCamera(mouse, camera);
+    if (raycaster.ray.intersectPlane(plane, hitPoint)) { ax = hitPoint.x - ship.x; ay = hitPoint.y - ship.y; }
+  }
+  return { mx, my, ax, ay };
+}
+
+// ---------------------------------------------------------------- simulation
+function director(dt) {
+  time += dt;
+  spawnTimer -= dt; waveTimer -= dt;
+  if (spawnTimer <= 0) {
+    spawnTimer = Math.max(0.35, 1.6 - time * 0.009);
+    const bag = ['wanderer', 'wanderer', 'seeker'];
+    if (time > 20) bag.push('seeker', 'seeker', 'splitter');
+    if (time > 40) bag.push('dodger', 'dart');
+    if (time > 75) bag.push('dodger', 'splitter', 'dart');
+    const n = 1 + Math.floor(rand(0, 1 + Math.min(3, time / 50)));
+    for (let i = 0; i < n; i++) spawnEnemy(bag[Math.floor(rand(0, bag.length))]);
+    if (time > 50 && Math.random() < 0.05 && enemies.filter(e => e.type === 'well').length < 3) spawnEnemy('well');
+  }
+  if (waveTimer <= 0) {
+    waveTimer = rand(16, 24);
+    // ambush: a cluster pours in from each corner
+    const type = time > 60 && Math.random() < 0.4 ? 'dodger' : Math.random() < 0.3 ? 'dart' : 'seeker';
+    const per = Math.min(9, 3 + Math.floor(time / 30));
+    for (const cx of [-1, 1]) for (const cy of [-1, 1]) {
+      if (Math.hypot(cx * HW - ship.x, cy * HH - ship.y) < 16) continue;
+      for (let i = 0; i < per; i++) spawnEnemy(type, cx * (HW - rand(1, 6)), cy * (HH - rand(1, 6)), 1.1);
+    }
+  }
+}
+
+function steer(e, tx, ty, accel, maxSpeed, dt) {
+  const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy) || 1;
+  e.vx += dx / d * accel * dt; e.vy += dy / d * accel * dt;
+  const s = Math.hypot(e.vx, e.vy);
+  if (s > maxSpeed) { e.vx *= maxSpeed / s; e.vy *= maxSpeed / s; }
+}
+
+function updateEnemy(e, dt) {
+  e.age += dt;
+  const m = e.mesh;
+  if (e.warm > 0) {
+    e.warm -= dt;
+    m.scale.setScalar(1 + Math.max(0, e.warm) * 2);
+    m.material.opacity = Math.sin(e.warm * 30) > 0 ? 0.9 : 0.15;
+    return;
+  }
+  m.material.opacity = 1;
+  const speedUp = 1 + Math.min(0.5, time / 300);
+  let spin = 0, sx = 1, sy = 1;
+  switch (e.type) {
+    case 'wanderer':
+      e.a += rand(-4, 4) * dt;
+      steer(e, e.x + Math.cos(e.a), e.y + Math.sin(e.a), 18, 7 * speedUp, dt);
+      m.rotation.z += 3 * dt;
+      break;
+    case 'seeker':
+      steer(e, ship.x, ship.y, 40, 12 * speedUp, dt);
+      sx = 1 + Math.sin(e.age * 9) * 0.18; sy = 2 - sx;
+      break;
+    case 'shard':
+      steer(e, ship.x + Math.cos(e.age * 7) * 5, ship.y + Math.sin(e.age * 7) * 5, 70, 15 * speedUp, dt);
+      spin = 9;
+      break;
+    case 'splitter':
+      steer(e, ship.x, ship.y, 25, 9 * speedUp, dt);
+      spin = 2;
+      break;
+    case 'dodger': {
+      steer(e, ship.x, ship.y, 45, 13 * speedUp, dt);
+      for (const b of bullets) {
+        const dx = e.x - b.x, dy = e.y - b.y, d = Math.hypot(dx, dy);
+        if (d > 7 || dx * b.vx + dy * b.vy <= 0) continue;
+        const cross = (b.vx * dy - b.vy * dx) / Math.hypot(b.vx, b.vy);
+        if (Math.abs(cross) > 2.5) continue;
+        const side = cross >= 0 ? 1 : -1, l = Math.hypot(b.vx, b.vy);
+        e.vx += -b.vy / l * side * 220 * dt; e.vy += b.vx / l * side * 220 * dt;
+      }
+      spin = -3;
+      break;
+    }
+    case 'dart': {
+      // pause to aim, then lunge
+      const phase = e.age % 2.2;
+      if (phase < 0.8) {
+        e.vx *= Math.exp(-6 * dt); e.vy *= Math.exp(-6 * dt);
+        e.a = Math.atan2(ship.y - e.y, ship.x - e.x);
+      } else if (phase < 1.5) {
+        steer(e, e.x + Math.cos(e.a), e.y + Math.sin(e.a), 120, 27 * speedUp, dt);
+      }
+      m.rotation.z = e.a;
+      break;
+    }
+    case 'well': {
+      e.vx *= Math.exp(-1.5 * dt); e.vy *= Math.exp(-1.5 * dt);
+      const pull = (o, strength) => {
+        const dx = e.x - o.x, dy = e.y - o.y, d = Math.hypot(dx, dy);
+        if (d > 18 || d < 0.1) return;
+        const f = strength * (1 - d / 18) * dt;
+        o.vx += dx / d * f; o.vy += dy / d * f;
+      };
+      if (ship.dead <= 0) pull(ship, 80);
+      for (const b of bullets) pull(b, 90);
+      for (const g of gems) pull(g, 60);
+      for (const o of enemies) {
+        if (o === e || o.dead || o.warm > 0 || o.type === 'well') continue;
+        pull(o, 55);
+        if (Math.hypot(o.x - e.x, o.y - e.y) < 1.8) {
+          killEnemy(o, false);
+          e.fed++; e.hp++;
+        }
+      }
+      ripple(e.x, e.y, -70 * dt, 10);
+      if (Math.random() < 20 * dt) burst(e.x, e.y, 0xff5030, 2, 18);
+      sx = sy = 1 + e.fed * 0.06 + Math.sin(e.age * (6 + e.fed)) * 0.12;
+      e.r = 1.5 * (1 + e.fed * 0.06);
+      if (e.fed >= 10) {
+        killEnemy(e, false);
+        for (let i = 0; i < 12; i++) spawnEnemy('shard', e.x + rand(-2, 2), e.y + rand(-2, 2), 0.3);
+        return;
+      }
+      break;
+    }
+  }
+  m.rotation.z += spin * dt;
+  m.scale.set(sx, sy, 1);
+  e.x += e.vx * dt; e.y += e.vy * dt;
+  const lx = HW - e.r, ly = HH - e.r;
+  if (Math.abs(e.x) > lx) { e.x = clamp(e.x, -lx, lx); e.vx *= -1; e.a = Math.PI - e.a; }
+  if (Math.abs(e.y) > ly) { e.y = clamp(e.y, -ly, ly); e.vy *= -1; e.a = -e.a; }
+}
+
+function fire(angle) {
+  const spread = score >= 25000 ? [-0.1, -0.033, 0.033, 0.1] : score >= 8000 ? [-0.07, 0, 0.07] : [-0.025, 0.025];
+  const jitter = rand(-0.02, 0.02);
+  for (const off of spread) {
+    const a = angle + off + jitter;
+    const mesh = new THREE.Mesh(GEO.bullet, mat(0xffd860));
+    mesh.rotation.z = a;
+    scene.add(mesh);
+    bullets.push({ mesh, x: ship.x + Math.cos(a) * 1.2, y: ship.y + Math.sin(a) * 1.2, vx: Math.cos(a) * 55, vy: Math.sin(a) * 55, dead: false });
+  }
+  sfx.shoot();
+}
+
+function update(dt) {
+  const alive = ship.dead <= 0;
+  if (!alive) {
+    ship.dead -= dt;
+    if (ship.dead <= 0) {
+      if (lives <= 0) {
+        mode = 'over'; overAt = performance.now(); saveHi();
+        showOverlay('GAME OVER', 'score ' + score.toLocaleString() + '  ·  best ' + hi.toLocaleString(), 'click or press Enter to play again');
+        return;
+      }
+      Object.assign(ship, { x: 0, y: 0, vx: 0, vy: 0, invuln: 2.5 });
+      spawnTimer = 2;
+      shockwave(0, 0, 0x40c0ff);
+      ripple(0, 0, 25, 14);
+    }
+  } else {
+    director(dt);
+    const c = readControls();
+    // velocity eases toward the stick; gravity wells add on top of it
+    const k = 1 - Math.exp(-12 * dt);
+    ship.vx += (c.mx * 24 - ship.vx) * k; ship.vy += (c.my * 24 - ship.vy) * k;
+    ship.x = clamp(ship.x + ship.vx * dt, -HW + 1, HW - 1);
+    ship.y = clamp(ship.y + ship.vy * dt, -HH + 1, HH - 1);
+    if (c.mx || c.my) {
+      const target = Math.atan2(c.my, c.mx);
+      ship.a += Math.atan2(Math.sin(target - ship.a), Math.cos(target - ship.a)) * (1 - Math.exp(-18 * dt));
+      ripple(ship.x, ship.y, 9 * dt, 3);
+      if (Math.random() < 60 * dt) burst(ship.x - Math.cos(ship.a), ship.y - Math.sin(ship.a), 0xff8020, 1, 10);
+    }
+    ship.cool -= dt;
+    if ((c.ax || c.ay) && ship.cool <= 0) { fire(Math.atan2(c.ay, c.ax)); ship.cool = 0.095; }
+    ship.invuln -= dt;
+  }
+
+  for (const e of [...enemies]) if (!e.dead) updateEnemy(e, dt);
+
+  for (const b of bullets) {
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    b.mesh.rotation.z = Math.atan2(b.vy, b.vx);
+    ripple(b.x, b.y, 22 * dt, 3.5);
+    if (Math.abs(b.x) > HW || Math.abs(b.y) > HH) {
+      b.dead = true;
+      burst(clamp(b.x, -HW, HW), clamp(b.y, -HH, HH), 0xffd860, 5, 14);
+      continue;
+    }
+    for (const e of enemies) {
+      if (e.dead || e.warm > 0 || Math.hypot(e.x - b.x, e.y - b.y) > e.r + 0.4) continue;
+      b.dead = true;
+      if (--e.hp <= 0) killEnemy(e);
+      else { burst(b.x, b.y, e.color, 14, 22); e.vx += b.vx * 0.04; e.vy += b.vy * 0.04; sfx.hit(); }
+      break;
+    }
+  }
+
+  for (const g of gems) {
+    g.life -= dt;
+    const dx = ship.x - g.x, dy = ship.y - g.y, d = Math.hypot(dx, dy);
+    if (ship.dead <= 0 && d < 8) { g.vx += dx / (d || 1) * 120 * dt; g.vy += dy / (d || 1) * 120 * dt; }
+    g.vx *= Math.exp(-2.5 * dt); g.vy *= Math.exp(-2.5 * dt);
+    g.x = clamp(g.x + g.vx * dt, -HW, HW); g.y = clamp(g.y + g.vy * dt, -HH, HH);
+    g.mesh.rotation.z += 5 * dt;
+    g.mesh.visible = g.life > 1.5 || Math.sin(g.life * 25) > 0;
+    if (ship.dead <= 0 && d < 1.4) { g.life = 0; mult++; sfx.gem(); hud(); }
+  }
+
+  if (ship.dead <= 0 && ship.invuln <= 0) {
+    if (enemies.some(e => !e.dead && e.warm <= 0 && Math.hypot(e.x - ship.x, e.y - ship.y) < e.r * 0.8 + 0.6)) die();
+  }
+
+  const keep = (list, ok) => list.filter(o => ok(o) || (scene.remove(o.mesh), o.mesh.material.dispose(), false));
+  enemies = keep(enemies, e => !e.dead);
+  bullets = keep(bullets, b => !b.dead);
+  gems = keep(gems, g => g.life > 0);
+}
+
+// ---------------------------------------------------------------- loop
+let last = performance.now(), acc = 0, gridAcc = 0, idle = 0;
+const camPos = { x: 0, y: 0 };
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  pollPad();
+
+  if (mode !== 'pause') {
+    acc += dt;
+    while (acc >= STEP) {
+      if (mode === 'play') update(STEP);
+      acc -= STEP;
+    }
+    if (mode !== 'play') {
+      idle -= dt;
+      if (idle <= 0) {
+        idle = rand(0.3, 0.9);
+        const x = rand(-HW, HW) * 0.8, y = rand(-HH, HH) * 0.8;
+        const colors = Object.values(TYPES);
+        burst(x, y, colors[Math.floor(rand(0, colors.length))].color, 90, 30);
+        ripple(x, y, 20, 10);
+      }
+    }
+    gridAcc = Math.min(gridAcc + dt, 0.05);
+    while (gridAcc >= 1 / 90) { updateGrid(1 / 90); gridAcc -= 1 / 90; }
+    updateParticles(dt);
+    rings = rings.filter(r => {
+      r.t += dt;
+      r.mesh.scale.setScalar(1 + r.t * 75);
+      r.mesh.material.opacity = Math.max(0, 1 - r.t / 0.7);
+      if (r.t < 0.7) return true;
+      scene.remove(r.mesh); r.mesh.material.dispose();
+      return false;
+    });
+    shake *= Math.exp(-5 * dt);
+  }
+
+  for (const list of [enemies, bullets, gems]) for (const o of list) o.mesh.position.set(o.x, o.y, 0);
+  ship.mesh.visible = mode !== 'title' && ship.dead <= 0 && (ship.invuln <= 0 || Math.sin(ship.invuln * 25) > -0.3);
+  ship.mesh.position.set(ship.x, ship.y, 0);
+  ship.mesh.rotation.z = ship.a;
+
+  const k = 1 - Math.exp(-5 * dt);
+  camPos.x += (ship.x * 0.45 - camPos.x) * k;
+  camPos.y += (ship.y * 0.45 - camPos.y) * k;
+  const sx = mode === 'pause' ? 0 : rand(-shake, shake) * 0.5, sy = mode === 'pause' ? 0 : rand(-shake, shake) * 0.5;
+  camera.position.set(camPos.x + sx, camPos.y - camDist * 0.12 + sy, camDist);
+  camera.lookAt(camPos.x + sx, camPos.y + sy, 0);
+  composer.render();
+}
+hud();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
