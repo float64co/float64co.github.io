@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Preset 1 — Swarm life: the rules</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#fff; --fg:#1d2127; --muted:#5b6470; --line:#d9dee5; --code:#f3f5f8; --accent:#2557c7; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 40px 22px 90px; }
+  h1 { font-size: 2rem; margin: 0 0 .2em; line-height: 1.2; }
+  h2 { font-size: 1.35rem; margin: 2.2em 0 .5em; padding-top: .6em; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.05rem; margin: 1.6em 0 .3em; }
+  p, li { max-width: 72ch; }
+  .sub { color: var(--muted); margin: 0 0 1.5em; }
+  code { background: var(--code); padding: .1em .35em; border-radius: 4px; font-size: .92em; }
+  pre { background: var(--code); padding: 12px 14px; border-radius: 6px; overflow-x: auto; font-size: .88em; line-height: 1.5; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: .8em 0 1.2em; font-size: .93rem; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; background: #f8f9fb; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  figure { margin: 1.4em 0 1.8em; }
+  figure img { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 4px; background:#000; }
+  figcaption { font-size: .9rem; color: var(--muted); margin-top: .5em; max-width: 78ch; }
+  .note { border-left: 4px solid var(--accent); background: #f4f7fd; padding: .6em 1em; margin: 1.2em 0; border-radius: 0 4px 4px 0; }
+  .warn { border-left-color: #b8651b; background: #fdf6ee; }
+  .sw { display:inline-block; width:.95em; height:.95em; border-radius:50%; vertical-align:-.12em; margin-right:.4em; border:1px solid rgba(0,0,0,.25); }
+  ol.steps > li { margin: .5em 0; }
+  .toc { columns: 2; font-size: .95rem; margin: 1em 0 0; padding-left: 1.2em; }
+  .two { display:grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 700px) { .two { grid-template-columns: 1fr; } .toc { columns: 1; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Preset 1 — Swarm life</h1>
+<p><b>About the program.</b> This is a 3-D cellular-automaton sandbox for Windows, written in C++17 with plain Win32 and OpenGL and no other dependencies. It fills a 160 × 160 × 160 aquarium with living cells that you can rotate, zoom, pause, speed up and paint into, and it has nine presets: the swarm described on this page (preset 1), three predator-and-prey ecosystems (2–4), and five classic 3-D Game of Life rule sets (5–9). The window, drawing, controls and the ecosystem and classic-rule engines are in <a href="main.cpp"><code>main.cpp</code></a>; the swarm engine that this page documents is in <a href="swarm.h"><code>swarm.h</code></a>. <a href="build.bat"><code>build.bat</code></a> compiles it with g++ (or MSVC <code>cl</code> if g++ is not found) into <a href="gol3d.exe"><code>gol3d.exe</code></a>, which opens on preset 1; press <code>H</code> inside it for the full list of controls.</p>
+
+<p class="sub">The rules that govern every cell, what they produce, and what I measured. Written against the code in
+<code>swarm.h</code> and <code>main.cpp</code> as built. The screenshots were captured from the running app (see the end of this page for the exact command).</p>
+
+<figure>
+  <img src="screenshots/swarm_1.png" alt="The aquarium a few seconds after launch: about two dozen small round schools of cells">
+  <figcaption><b>Figure 1.</b> Default view about 4 seconds after launch. The start state is 24 small schools — 8 per species, 60 cells each — scattered through the aquarium, so at this point they are round clumps. Each dot is one cell, colored by what that cell is doing at that moment (legend in <a href="#colors">Cell colors</a>).</figcaption>
+</figure>
+
+<ol class="toc">
+  <li><a href="#summary">The short version</a></li>
+  <li><a href="#world">The world and the cell</a></li>
+  <li><a href="#rules">The rules, in the order a cell applies them</a></li>
+  <li><a href="#shape">Rules that shape the schools</a></li>
+  <li><a href="#explore">Rules that make cells explore</a></li>
+  <li><a href="#colors">Cell colors</a></li>
+  <li><a href="#notcell">What is not a per-cell rule</a></li>
+  <li><a href="#results">What I measured, and what the screenshots show</a></li>
+  <li><a href="#controls">Controls</a></li>
+  <li><a href="#params">Every parameter</a></li>
+  <li><a href="#repro">Reproducing this</a></li>
+</ol>
+
+<h2 id="summary">The short version</h2>
+<p>The world holds free-moving cells of three species. Species <b>A</b> eats <b>B</b>, <b>B</b> eats <b>C</b>, and <b>C</b> eats <b>A</b>, so every species is both predator and prey. All cells run <em>exactly the same</em> rules; species only decides who counts as food and who counts as a threat.</p>
+<p>Each step, a cell: sticks to nearby cells of its own species and matches their heading (which is what makes schools); keeps a little personal space from every cell; chases the nearest prey if it is hungry, otherwise wanders along a heading it holds for a random, heavy-tailed length of time; flees the nearest predator; eats any prey it touches; gains a little energy from the environment and loses a little to live; splits in two when it has enough energy; and starves at zero.</p>
+
+<div class="note warn"><b>Honest summary of the result.</b> Some schools are now torpedo-shaped, but they are not fish. Measured over their positions the schools are about <b>2.6 : 1</b> long-to-wide (about 1.4 : 1 with the direction-aware rules turned off, and about 2.2 : 1 before the latest rules), with no real taper at the ends and no visible swimming wave. A real fish is nearer 4 : 1 and tapered. Many schools in the screenshots are still round clumps. The population is also held up by one rule that is <em>not</em> a per-cell rule: when the total falls below 1000, a fresh school arrives from outside the world (<a href="#notcell">below</a>).</div>
+
+<h2 id="world">The world and the cell</h2>
+<p>The world is a continuous cube, 100 × 100 × 100 units, with reflecting walls. It is drawn scaled by 1.6 so that it fills the 160-voxel aquarium box. Time advances in discrete steps (the speed slider sets the interval between steps: slider value ÷ 5 ms, so the default 150 ms is 30 ms per step, about 30 steps per second).</p>
+<p>A cell carries this state:</p>
+<table>
+  <tr><th>State</th><th>Meaning</th></tr>
+  <tr><td>position, velocity</td><td>3-D, continuous. Speed is capped (see <a href="#rules">speed limit</a>).</td></tr>
+  <tr><td>species</td><td>0, 1 or 2. Species <i>k</i> eats species <i>(k + 1) mod 3</i> and is eaten by species <i>(k + 2) mod 3</i>.</td></tr>
+  <tr><td>energy</td><td>Starts around 1.0 (0.7×–1.3×). Gained from the environment and from eating, lost to living. 0 means death.</td></tr>
+  <tr><td>roaming heading + steps left</td><td>A random unit vector the cell drifts along when it is not hunting, and how many more steps it will keep it.</td></tr>
+  <tr><td>age, steps since last meal</td><td>Used only for coloring (newborn flash, just-ate flash).</td></tr>
+</table>
+
+<h2 id="rules">The rules, in the order a cell applies them</h2>
+
+<h3>1. Sense</h3>
+<p>The cell looks at other cells within three distances. It uses a spatial grid, so only nearby cells are examined.</p>
+<table>
+  <tr><th>Radius</th><th>Value</th><th>What the cell notices there</th></tr>
+  <tr><td>Neighborhood <code>R</code></td><td class="num">6</td><td>Cells of any species (counted for crowding and personal space) and cells of its own species (cohesion, alignment).</td></tr>
+  <tr><td>Hunt <code>huntR</code></td><td class="num">40</td><td>The <em>nearest</em> cell of the species it eats.</td></tr>
+  <tr><td>Flee <code>fleeR</code></td><td class="num">12</td><td>The <em>nearest</em> cell of the species that eats it.</td></tr>
+  <tr><td>Personal space <code>sepR</code></td><td class="num">1.4</td><td>Any cell this close pushes it away.</td></tr>
+  <tr><td>Contact <code>eatR</code></td><td class="num">1.2</td><td>A prey cell this close can be eaten.</td></tr>
+  <tr><td>Sprint <code>sprintR</code></td><td class="num">14</td><td>A prey cell this close triggers a speed boost (if hungry).</td></tr>
+</table>
+<p>Cells smell prey from far away (40) but only notice predators up close (12). That asymmetry is deliberate: it is what lets chasers catch fleeing cells at all.</p>
+
+<h3>2. Steer</h3>
+<p>The cell adds up an acceleration from these terms. Weights are in the table; the first three are direction-aware (see <a href="#shape">next section</a>).</p>
+<table>
+  <tr><th>Term</th><th>What it does</th><th>Weight</th></tr>
+  <tr><td>Cohesion</td><td>Toward the average position of same-species cells within <code>R</code>.</td><td class="num">0.0056 × 6, then × 1.83 sideways / × 0.42 along the heading</td></tr>
+  <tr><td>Alignment</td><td>Toward the average velocity of those same neighbors.</td><td class="num">0.429</td></tr>
+  <tr><td>Separation</td><td>Away from every cell within 1.4, stronger the closer it is (1/d²).</td><td class="num">0.20, then × 0.21 sideways / × 0.80 along the heading</td></tr>
+  <tr><td>Stretch</td><td>Along the cell's own heading, forward if most of its same-species neighbors are behind it (it is near the head), backward if most are ahead (near the tail). See <a href="#shape">next section</a>.</td><td class="num">0.0285 × (0.5 − fraction of neighbors ahead)</td></tr>
+  <tr><td>Hunt</td><td>Toward the nearest prey, as a unit vector, scaled by how hungry the cell is (<a href="#explore">hunger gate</a>).</td><td class="num">0.07 × hunger gate</td></tr>
+  <tr><td>Roam</td><td>Along the cell's current roaming heading (<a href="#explore">below</a>).</td><td class="num">0.10 × (1 − 0.7 × hunger gate)</td></tr>
+  <tr><td>Flee</td><td>Directly away from the nearest predator, fading to zero at 12.</td><td class="num">0.14 × (1 − d / 12)</td></tr>
+  <tr><td>Noise</td><td>A small random push on each axis.</td><td class="num">±0.05</td></tr>
+  <tr><td>Walls</td><td>A push inward when within 8 units of a wall.</td><td class="num">0.06, ramping up toward the wall</td></tr>
+</table>
+
+<h3>3. Speed limit and sprints</h3>
+<p>The new velocity is the old one reduced by drag (2% per step) plus the acceleration, then capped:</p>
+<pre><code>cap = 0.45                                    (base top speed, units per step)
+if prey is within 14:   cap = 0.45 × (1 + (boost − 1) × hunger_gate)
+                        where boost = 1.6 × (1 + 0.8 × hunger),  hunger = clamp(1 − energy / 1.5, 0, 1)
+if a predator is in sight (≤ 12):  cap = max(cap, 0.45 × 1.15)</code></pre>
+<p>So a very hungry cell with prey nearby can reach roughly 0.45 × 1.6 × 1.5 ≈ 1.1 units per step; a fleeing cell only gets 0.52. Chasers are meant to win.</p>
+
+<h3>4. Move</h3>
+<p>Position advances by velocity. At a wall the cell is clamped and its velocity component is reversed.</p>
+
+<h3>5. Eat</h3>
+<p>If the nearest prey is within 1.2, the cell eats it: the prey is removed and the eater gains <b>0.9</b> energy. If two cells reach the same prey in the same step, the first one processed wins. Eating does <em>not</em> depend on hunger — a full cell still eats prey it bumps into.</p>
+
+<h3>6. Energy</h3>
+<pre><code>energy += 0.0010 × max(0, 1 − neighbors / 60)     (environment; less when crowded; "neighbors" = all cells within 6)
+energy −= 0.0012                                  (upkeep, every step)</code></pre>
+<p>At low density the environment almost pays for upkeep (0.0010 against 0.0012), so a cell left alone loses energy only slowly — roughly 0.4 energy over 2,000 steps. In a crowd it gains nothing and loses the full 0.0012. Eating is the way to a surplus.</p>
+
+<h3>7. Starve</h3>
+<p>A cell with energy ≤ 0 is removed.</p>
+
+<h3>8. Split</h3>
+<p>If energy ≥ <b>1.6</b> <em>and</em> fewer than <b>26</b> cells are within 6 of it, the cell splits: its energy is halved and a child with the same species, velocity and (new) energy appears within about 1 unit. The crowding condition stops a well-fed school from exploding in size. There is also a global cap of 60,000 cells, which is far above anything that happens in practice.</p>
+
+<h2 id="shape">Rules that shape the schools</h2>
+<p>With plain cohesion — every cell pulled equally toward the middle of its neighbors — schools come out as round blobs. To get anything longer, the rules have to treat <em>along my heading</em> differently from <em>to my side</em>. Each cell takes its own velocity direction as its heading. Every cell can also work out roughly where it sits <em>along its school</em> from what it sees nearby: it counts what fraction of its same-species neighbors are ahead of it. Near the head almost none are; near the tail almost all are; in the middle about half. No cell is told it is a head or a tail — this is inferred from context, with the same rule everywhere.</p>
+<h3>What is in the rule set</h3>
+<table>
+  <tr><th>Rule</th><th class="num">Value</th><th>Effect</th></tr>
+  <tr><td>Cohesion, sideways</td><td class="num">× 1.83</td><td>Pulls cells in toward the school's axis.</td></tr>
+  <tr><td>Cohesion, along heading</td><td class="num">× 0.42</td><td>A weaker pull toward the school's center lengthwise, so the school can stretch but not without limit.</td></tr>
+  <tr><td>Separation, sideways / along heading</td><td class="num">× 0.21 / × 0.80</td><td>Weak push apart sideways (a thin school), stronger lengthwise.</td></tr>
+  <tr><td>Stretch</td><td class="num">0.0285</td><td>A force along the heading: forward for cells near the head, backward for cells near the tail. This is what lengthens the body, with the lengthwise cohesion setting how far.</td></tr>
+  <tr><td>Taper</td><td class="num">0.04 (effectively off)</td><td>Extra sideways cohesion for cells near either end, meant to give a spindle shape.</td></tr>
+  <tr><td>Swimming wave</td><td class="num">0 (off)</td><td>A sideways push whose phase depends on the cell's body position and on time, meant to make a wave travel down the body.</td></tr>
+</table>
+<h3>How I found them, and what did not work</h3>
+<p>I found these numbers by searching, not by reasoning my way to them. Each search ran full simulations of 3,000 steps with random settings and scored every school of 30 or more cells from its cell positions: the <em>aspect ratio</em> (length of the longest axis over the mean of the other two), how well that axis lined up with the school's average velocity, how much wider the middle of the body was than its ends (<em>spindle ratio</em>), and how far the body's centerline bent away from a straight axis (<em>waviness</em>).</p>
+<ul>
+  <li><b>Direction-aware cohesion and separation</b> (the first search, about 140 settings) was the first thing that clearly helped: schools went from about 1.4 : 1 to about 2.2 : 1.</li>
+  <li><b>Taper</b> (a search of 69 settings) did round out the middle — the spindle ratio rose from about 1.16 to 1.3–1.4 — but it squeezed schools <em>shorter</em>, to 1.1–1.5 : 1. Settings with a good spindle had no length; settings with length had no spindle. I left taper effectively off.</li>
+  <li><b>The swimming wave</b> (same search) never produced a measurable wave. The runs with the strongest wave strength had lower waviness than the runs without it. It is implemented but switched off.</li>
+  <li><b>Stretch</b> (a search of 92 settings) did lengthen schools: the best reached 2.6–2.95 : 1, but with no spindle (about 1.0, i.e. tubes). The settings I adopted are one of the better stretch results, not the single best, because the best of 92 random tries is optimistic.</li>
+</ul>
+<p>The adopted settings, re-measured over 11 repeated runs of the final rule set:</p>
+<table>
+  <tr><th>Setting</th><th>Aspect ratio (long : wide)</th><th>Long axis vs. swimming direction (1 = parallel)</th><th>Spindle ratio (middle ÷ ends)</th></tr>
+  <tr><td>Direction-aware rules off (all four multipliers 1, weaker alignment and cohesion)</td><td class="num">1.38 – 1.46 &nbsp; (6 runs)</td><td class="num">0.67 – 0.73</td><td class="num">not measured</td></tr>
+  <tr><td>Previous settings (direction-aware only)</td><td class="num">2.00 – 2.47 &nbsp; (5 runs, mean 2.2)</td><td class="num">0.69 – 0.77</td><td class="num">about 1.16</td></tr>
+  <tr><td><b>Current settings (adds stretch)</b></td><td class="num">2.39 – 2.84 &nbsp; (11 runs, mean 2.6)</td><td class="num">0.78 – 0.86 &nbsp; (mean 0.82)</td><td class="num">1.05 – 1.13</td></tr>
+</table>
+<div class="note warn">So stretch buys roughly 20% more length and a somewhat better alignment with the swimming direction, and costs a little of the taper. The result is longer, straighter bodies, not fish-shaped ones. The numbers are for the schools' positions; they do not say how the schools <em>look</em>, which is a judgment I made from the screenshots below.</div>
+
+<h2 id="explore">Rules that make cells explore</h2>
+<p>An earlier version had every cell chase prey all the time, and the swarm spent its life in competition. Two rules, still identical for every cell, changed that.</p>
+<h3>Hunger gate</h3>
+<pre><code>hunger_gate = clamp((0.9 − energy) / 0.4, 0, 1)
+              → 0 when energy ≥ 0.9 (ignores prey), 1 when energy ≤ 0.5 (hunts flat out)</code></pre>
+<p>It multiplies the hunt force and the sprint boost, and it takes back up to 70% of the roaming force. A well-fed cell stops chasing but still flees and still eats what it touches.</p>
+<h3>Roaming with heavy-tailed runs</h3>
+<p>When a cell is not hunting, it drifts along a roaming heading: a random unit vector. It keeps that heading for a number of steps drawn from a Pareto distribution:</p>
+<pre><code>steps = min(3000, 25 × u^(−1 / 1.4)),   u uniform in (0, 1]</code></pre>
+<p>Most runs are short (the minimum is 25 steps) but a few last for hundreds, which is the usual shape of animal foraging paths. Because the cells also match each other's headings, a whole school tends to drift together along whatever heading the group settles on.</p>
+<p>To measure the effect I divided the world into 10 × 10 × 10 regions and counted how many were visited by at least one cell (this comparison was run before the latest shape rules were added; the latest full run reached 98%, see <a href="#results">below</a>):</p>
+<table>
+  <tr><th>Setting</th><th>Regions visited after about 5,400–6,000 steps</th><th>Cells eaten per 600 steps</th></tr>
+  <tr><td>Always hunting, no roaming</td><td class="num">34%</td><td class="num">about 610 – 950</td></tr>
+  <tr><td>Hunger gate + roaming (these rules)</td><td class="num">91%</td><td class="num">about 180 – 260</td></tr>
+</table>
+<p>So exploration went up a lot and eating fell to roughly a quarter to a third. It did not stop: all three species stayed alive in these runs, and about 96% of cells stayed in schools of at least 15.</p>
+
+<h2 id="colors">Cell colors</h2>
+<p>Color is a property of the individual cell's current state, not of its species or its school. First match wins:</p>
+<table>
+  <tr><th>Color</th><th>Condition</th></tr>
+  <tr><td><span class="sw" style="background:#fff"></span>White</td><td>Ate within the last 8 steps.</td></tr>
+  <tr><td><span class="sw" style="background:#40ff59"></span>Green</td><td>Born (split or arrived) within the last 12 steps.</td></tr>
+  <tr><td><span class="sw" style="background:#ff2626"></span>Red</td><td>Energy below 0.35 — starving.</td></tr>
+  <tr><td><span class="sw" style="background:#33e6ff"></span>Cyan</td><td>A predator is within 12 — fleeing.</td></tr>
+  <tr><td><span class="sw" style="background:#ff991a"></span>Orange</td><td>Hungry (hunger gate &gt; 0.3) with prey within 14 — hunting.</td></tr>
+  <tr><td><span class="sw" style="background:#bf66ff"></span>Purple</td><td>Not hungry (hunger gate &lt; 0.3) and nothing else applies — exploring.</td></tr>
+  <tr><td><span class="sw" style="background:#4073ff"></span>Blue</td><td>Anything left over — hungry, but nothing in range.</td></tr>
+</table>
+<p>Cells are drawn translucent. Up close and with fewer than 6,000 cells they are lit spheres; further away, or with more cells, they are points.</p>
+
+<figure>
+  <img src="screenshots/swarm_3.png" alt="Close view with an elongated school at upper right">
+  <figcaption><b>Figure 2.</b> About 70 seconds in, zoomed in. Upper right: an elongated, torpedo-shaped school — purple and blue cells at one end, orange cells at the other, cyan cells strung out beyond it — clearly longer than it is wide. Left: a round purple-and-blue school, for contrast. Lower right: two round clumps of cyan and red cells. Color is per cell, so one school shows many colors.</figcaption>
+</figure>
+
+<h2 id="notcell">What is not a per-cell rule</h2>
+<p>These parts of the simulation are not something a cell does. They belong to the environment or to setup, and they matter to what you see.</p>
+<ul>
+  <li><b>Start.</b> 8 schools per species, 60 cells each, placed at random inside the middle of the world (20–80 on each axis), each cell scattered around its school's center (standard deviation about 1.75 units) and all moving with one shared random drift.</li>
+  <li><b>Arrivals.</b> If a species has no cells left, a school of 100 cells of that species appears at a random place. If the total number of cells falls below <b>1000</b>, a school of 100 cells of a random species appears at a random place, at most once every 40 steps. Without this rule my tuning runs kept collapsing to a few dozen cells: I could not find energy settings that sustain the population on their own. So the swarm you see is an ecosystem with a stocking program.</li>
+  <li><b>The three-species ring.</b> Fixed at three species with A→B→C→A.</li>
+  <li><b>You.</b> <code>P</code> adds a school of 60 cells; right-drag paints single cells (6 per mouse movement) of one random species.</li>
+  <li><b>Simulation vs. display.</b> The simulation runs on its own thread and hands the renderer a snapshot, so rotating and zooming never wait on a step.</li>
+</ul>
+
+<h2 id="results">What I measured, and what the screenshots show</h2>
+<p>Everything below comes from headless runs of the same simulation code (not from the window) or from the screenshots themselves.</p>
+<ul>
+  <li><b>Activity.</b> In an 8,000-step headless run of the final rule set, 8–13 schools were present after the first 800 steps, the total held near 1,000–1,100 cells, between 190 and 350 cells were eaten per 800 steps, and 98% of the 10 × 10 × 10 world regions had been visited by the end. The three species' counts traded places over time.</li>
+  <li><b>Boom and bust.</b> Before the arrival rule and the crowding limit on splitting, the population overshot in the first few hundred steps and then collapsed to a handful of cells. The rules above damp that, but I would not call the balance robust.</li>
+  <li><b>Chasing standoffs.</b> With three species each chasing the next, schools can settle into a ring where nobody catches anybody. The hunger drive and the asymmetric sensing ranges exist to break that. The app's title bar still shows stretches with no cells eaten for 100 steps.</li>
+</ul>
+
+<figure>
+  <img src="screenshots/swarm_4.png" alt="Close view from another angle with an elongated school">
+  <figcaption><b>Figure 3.</b> About 100 seconds in, another angle, close. Upper center: an elongated school with purple cells at the left end grading into cyan and red cells at the right. Right: a round school of mostly cyan (fleeing) cells with red ones mixed in. Lower center: a round blue-and-purple school. Elongated schools and round clumps appear side by side.</figcaption>
+</figure>
+
+<figure>
+  <img src="screenshots/swarm_5.png" alt="Wide view with a band of orange and red cells and several round clumps">
+  <figcaption><b>Figure 4.</b> About 130 seconds in, wide view from a different angle. Lower left: a curved band of orange and red cells beside a larger mixed cyan school, with a chain of blue and purple cells running diagonally away from them. Upper and right: several round purple clumps. This is the kind of view where some schools look like streams or bands and others look like clouds.</figcaption>
+</figure>
+
+<figure>
+  <img src="screenshots/swarm_2.png" alt="Wide view with three round clumps and a chain of cells">
+  <figcaption><b>Figure 5.</b> About 35 seconds in. Three round purple-and-blue clumps at the upper left; lower right: a cyan school with a stringy chain of red, orange and cyan cells extending away from it.</figcaption>
+</figure>
+
+<h2 id="controls">Controls in this preset</h2>
+<table>
+  <tr><th>Input</th><th>Action</th></tr>
+  <tr><td><code>1</code></td><td>Select this preset (it is also the default on launch).</td></tr>
+  <tr><td><code>R</code></td><td>Restart with the 24 starting schools.</td></tr>
+  <tr><td><code>P</code></td><td>Add one school of 60 cells of a random species at a random place.</td></tr>
+  <tr><td>Right-drag</td><td>Paint cells onto the plane through the center of the aquarium that faces the camera.</td></tr>
+  <tr><td>Speed slider / <code>Up</code> / <code>Down</code></td><td>Interval between steps is the slider value ÷ 5 ms.</td></tr>
+  <tr><td><code>Space</code>, <code>N</code></td><td>Pause; advance one step.</td></tr>
+  <tr><td><code>C</code></td><td>Remove all cells (they will not come back until you press <code>R</code>/<code>P</code> or paint).</td></tr>
+  <tr><td>Left-drag, wheel, <code>F11</code>, <code>H</code>, <code>Q</code></td><td>Rotate, zoom, fullscreen, help panel, quit.</td></tr>
+</table>
+
+<h2 id="params">Every parameter</h2>
+<p>All of these are in <code>SwarmParams</code> in <code>swarm.h</code>.</p>
+<div class="two">
+<table>
+  <tr><th>Parameter</th><th class="num">Value</th></tr>
+  <tr><td>species <code>K</code></td><td class="num">3</td></tr>
+  <tr><td>world size</td><td class="num">100</td></tr>
+  <tr><td>neighborhood <code>R</code></td><td class="num">6</td></tr>
+  <tr><td><code>huntR</code></td><td class="num">40</td></tr>
+  <tr><td><code>fleeR</code></td><td class="num">12</td></tr>
+  <tr><td><code>sepR</code></td><td class="num">1.4</td></tr>
+  <tr><td><code>eatR</code></td><td class="num">1.2</td></tr>
+  <tr><td><code>sprintR</code></td><td class="num">14</td></tr>
+  <tr><td><code>wCoh</code></td><td class="num">0.0056</td></tr>
+  <tr><td><code>wAli</code></td><td class="num">0.429</td></tr>
+  <tr><td><code>wSep</code></td><td class="num">0.20</td></tr>
+  <tr><td><code>wHunt</code></td><td class="num">0.07</td></tr>
+  <tr><td><code>wFlee</code></td><td class="num">0.14</td></tr>
+  <tr><td><code>wNoise</code></td><td class="num">0.05</td></tr>
+  <tr><td><code>wWall</code></td><td class="num">0.06</td></tr>
+  <tr><td><code>cohLat / cohLong</code></td><td class="num">1.83 / 0.42</td></tr>
+  <tr><td><code>sepLat / sepLong</code></td><td class="num">0.21 / 0.80</td></tr>
+  <tr><td><code>stretch</code></td><td class="num">0.0285</td></tr>
+  <tr><td><code>taper</code></td><td class="num">0.04</td></tr>
+  <tr><td><code>undulA</code> / <code>undulPeriod</code> / <code>undulWaves</code></td><td class="num">0 (off) / 40 / 1</td></tr>
+</table>
+<table>
+  <tr><th>Parameter</th><th class="num">Value</th></tr>
+  <tr><td><code>vmax</code></td><td class="num">0.45</td></tr>
+  <tr><td><code>drag</code></td><td class="num">0.02</td></tr>
+  <tr><td><code>huntBoost / fleeBoost</code></td><td class="num">1.6 / 1.15</td></tr>
+  <tr><td><code>hungerBoost</code></td><td class="num">0.8</td></tr>
+  <tr><td><code>wExplore</code></td><td class="num">0.10</td></tr>
+  <tr><td><code>huntBelow / huntRamp</code></td><td class="num">0.9 / 0.4</td></tr>
+  <tr><td><code>turnMin / turnAlpha</code></td><td class="num">25 / 1.4</td></tr>
+  <tr><td><code>photo</code></td><td class="num">0.0010</td></tr>
+  <tr><td><code>metab</code></td><td class="num">0.0012</td></tr>
+  <tr><td><code>crowdCap</code></td><td class="num">60</td></tr>
+  <tr><td><code>eatGain</code></td><td class="num">0.9</td></tr>
+  <tr><td><code>splitE</code></td><td class="num">1.6</td></tr>
+  <tr><td><code>startE</code></td><td class="num">1.0</td></tr>
+  <tr><td><code>splitCrowd</code></td><td class="num">26</td></tr>
+  <tr><td><code>maxCells</code></td><td class="num">60,000</td></tr>
+  <tr><td><code>minPop</code> / <code>arriveEvery</code></td><td class="num">1000 / 40</td></tr>
+</table>
+</div>
+
+<h2 id="repro">Reproducing this</h2>
+<pre><code>.\build.bat                                  # builds gol3d.exe with g++ (or MSVC cl)
+.\gol3d.exe 1                                # starts on preset 1 (also the default)</code></pre>
+<p>The screenshots on this page were made with the app's scripted-capture option. Each argument after the output prefix is <code>seconds:distance:yaw:pitch</code> — when to capture, and where to put the camera:</p>
+<pre><code>.\gol3d.exe 1 --shots screenshots/swarm 4:304:35:25 35:304:35:25 70:140:35:25 100:95:120:15 130:240:250:35</code></pre>
+<p>It writes <code>swarm_1.bmp … swarm_5.bmp</code> (read straight from the OpenGL back buffer) and quits; I converted them to PNG. Because the simulation uses random numbers, a re-run will not reproduce these exact frames.</p>
+
+</main>
+</body>
+</html>
