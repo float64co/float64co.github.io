@@ -43,8 +43,8 @@
 <code>swarm.h</code> and <code>main.cpp</code> as built. The screenshots were captured from the running app (see the end of this page for the exact command).</p>
 
 <figure>
-  <img src="screenshots/swarm_1.png" alt="The aquarium a few seconds after launch: about two dozen small round schools of cells">
-  <figcaption><b>Figure 1.</b> Default view about 4 seconds after launch. The start state is 24 small schools — 8 per species, 60 cells each — scattered through the aquarium, so at this point they are round clumps. Each dot is one cell, colored by what that cell is doing at that moment (legend in <a href="#colors">Cell colors</a>).</figcaption>
+  <img src="screenshots/swarm_1.png" alt="The aquarium a few seconds after launch: about 165 small round schools of cells">
+  <figcaption><b>Figure 1.</b> Default view about 4 seconds after launch. The start state is 165 small schools — 55 per species, 60 cells each, about 9,900 cells — scattered through the aquarium, so at this point they are round clumps. Each dot is one cell, colored by what that cell is doing at that moment (legend in <a href="#colors">Cell colors</a>).</figcaption>
 </figure>
 
 <ol class="toc">
@@ -65,10 +65,10 @@
 <p>The world holds free-moving cells of three species. Species <b>A</b> eats <b>B</b>, <b>B</b> eats <b>C</b>, and <b>C</b> eats <b>A</b>, so every species is both predator and prey. All cells run <em>exactly the same</em> rules; species only decides who counts as food and who counts as a threat.</p>
 <p>Each step, a cell: sticks to nearby cells of its own species and matches their heading (which is what makes schools); keeps a little personal space from every cell; chases the nearest prey if it is hungry, otherwise wanders along a heading it holds for a random, heavy-tailed length of time; flees the nearest predator; eats any prey it touches; gains a little energy from the environment and loses a little to live; splits in two when it has enough energy; and starves at zero.</p>
 
-<div class="note warn"><b>Honest summary of the result.</b> Some schools are now torpedo-shaped, but they are not fish. Measured over their positions the schools are about <b>2.6 : 1</b> long-to-wide (about 1.4 : 1 with the direction-aware rules turned off, and about 2.2 : 1 before the latest rules), with no real taper at the ends and no visible swimming wave. A real fish is nearer 4 : 1 and tapered. Many schools in the screenshots are still round clumps. The population is also held up by one rule that is <em>not</em> a per-cell rule: when the total falls below 1000, a fresh school arrives from outside the world (<a href="#notcell">below</a>).</div>
+<div class="note warn"><b>Honest summary of the result.</b> Some schools are now torpedo-shaped, but they are not fish. Measured over their positions the schools are about <b>2.6 : 1</b> long-to-wide (about 1.4 : 1 with the direction-aware rules turned off, and about 2.2 : 1 before the latest rules), with no real taper at the ends and no visible swimming wave. A real fish is nearer 4 : 1 and tapered. Many schools in the screenshots are still round clumps. The population is also held up by one rule that is <em>not</em> a per-cell rule: when the total falls below 2700, a fresh school arrives from outside the world (<a href="#notcell">below</a>).</div>
 
 <h2 id="world">The world and the cell</h2>
-<p>The world is a continuous cube, 100 × 100 × 100 units, with reflecting walls. It is drawn scaled by 1.6 so that it fills the 160-voxel aquarium box. Time advances in discrete steps (the speed slider sets the interval between steps: slider value ÷ 5 ms, so the default 150 ms is 30 ms per step, about 30 steps per second).</p>
+<p>The world is a continuous cube, 140 × 140 × 140 units, with reflecting walls. It is drawn scaled by about 1.14 so that it fills the 160-voxel aquarium box. Time advances in discrete steps (the speed slider sets the interval between steps: slider value ÷ 5 ms, so the default 150 ms is 30 ms per step, about 30 steps per second).</p>
 <p>A cell carries this state:</p>
 <table>
   <tr><th>State</th><th>Meaning</th></tr>
@@ -197,14 +197,14 @@ energy −= 0.0012                                  (upkeep, every step)</code><
 
 <figure>
   <img src="screenshots/swarm_3.png" alt="Close view with an elongated school at upper right">
-  <figcaption><b>Figure 2.</b> About 70 seconds in, zoomed in. Upper right: an elongated, torpedo-shaped school — purple and blue cells at one end, orange cells at the other, cyan cells strung out beyond it — clearly longer than it is wide. Left: a round purple-and-blue school, for contrast. Lower right: two round clumps of cyan and red cells. Color is per cell, so one school shows many colors.</figcaption>
+  <figcaption><b>Figure 2.</b> About 70 seconds in, zoomed in. Several elongated schools of red (starving) and cyan (fleeing) cells, some bent or strung out, in the lower right and center. Round clumps for contrast: green (newborn) at the top, blue and purple at the left and upper right, cyan at the lower center. Color is per cell, so one school can show many colors.</figcaption>
 </figure>
 
 <h2 id="notcell">What is not a per-cell rule</h2>
 <p>These parts of the simulation are not something a cell does. They belong to the environment or to setup, and they matter to what you see.</p>
 <ul>
-  <li><b>Start.</b> 8 schools per species, 60 cells each, placed at random inside the middle of the world (20–80 on each axis), each cell scattered around its school's center (standard deviation about 1.75 units) and all moving with one shared random drift.</li>
-  <li><b>Arrivals.</b> If a species has no cells left, a school of 100 cells of that species appears at a random place. If the total number of cells falls below <b>1000</b>, a school of 100 cells of a random species appears at a random place, at most once every 40 steps. Without this rule my tuning runs kept collapsing to a few dozen cells: I could not find energy settings that sustain the population on their own. So the swarm you see is an ecosystem with a stocking program.</li>
+  <li><b>Start.</b> 55 schools per species, 60 cells each, placed at random inside the world (20–170 on each axis), each cell scattered around its school's center (standard deviation about 1.75 units) and all moving with one shared random drift.</li>
+  <li><b>Arrivals.</b> If a species has no cells left, a school of 100 cells of that species appears at a random place. If the total number of cells falls below <b>2700</b>, a school of 100 cells of a random species appears at a random place, at most once every 40 steps. Without this rule my tuning runs kept collapsing to a few dozen cells: I could not find energy settings that sustain the population on their own. So the swarm you see is an ecosystem with a stocking program.</li>
   <li><b>The three-species ring.</b> Fixed at three species with A→B→C→A.</li>
   <li><b>You.</b> <code>P</code> adds a school of 60 cells; right-drag paints single cells (6 per mouse movement) of one random species.</li>
   <li><b>Simulation vs. display.</b> The simulation runs on its own thread and hands the renderer a snapshot, so rotating and zooming never wait on a step.</li>
@@ -213,24 +213,24 @@ energy −= 0.0012                                  (upkeep, every step)</code><
 <h2 id="results">What I measured, and what the screenshots show</h2>
 <p>Everything below comes from headless runs of the same simulation code (not from the window) or from the screenshots themselves.</p>
 <ul>
-  <li><b>Activity.</b> In an 8,000-step headless run of the final rule set, 8–13 schools were present after the first 800 steps, the total held near 1,000–1,100 cells, between 190 and 350 cells were eaten per 800 steps, and 98% of the 10 × 10 × 10 world regions had been visited by the end. The three species' counts traded places over time.</li>
+  <li><b>Activity.</b> <em>These figures are from an earlier, smaller world (100 units, floor 1,000) and have not been re-measured at 190 units.</em> In an 8,000-step headless run of the final rule set, 8–13 schools were present after the first 800 steps, the total held near 1,000–1,100 cells, between 190 and 350 cells were eaten per 800 steps, and 98% of the 10 × 10 × 10 world regions had been visited by the end. The three species' counts traded places over time.</li>
   <li><b>Boom and bust.</b> Before the arrival rule and the crowding limit on splitting, the population overshot in the first few hundred steps and then collapsed to a handful of cells. The rules above damp that, but I would not call the balance robust.</li>
   <li><b>Chasing standoffs.</b> With three species each chasing the next, schools can settle into a ring where nobody catches anybody. The hunger drive and the asymmetric sensing ranges exist to break that. The app's title bar still shows stretches with no cells eaten for 100 steps.</li>
 </ul>
 
 <figure>
   <img src="screenshots/swarm_4.png" alt="Close view from another angle with an elongated school">
-  <figcaption><b>Figure 3.</b> About 100 seconds in, another angle, close. Upper center: an elongated school with purple cells at the left end grading into cyan and red cells at the right. Right: a round school of mostly cyan (fleeing) cells with red ones mixed in. Lower center: a round blue-and-purple school. Elongated schools and round clumps appear side by side.</figcaption>
+  <figcaption><b>Figure 3.</b> About 100 seconds in, from another angle and very close to one corner. The big translucent spheres at the top are individual cells of one school, seen from a few units away (red and cyan, with a few purple, orange and green); the same view at lower left shows how small cells look from far away: a green clump, a blue clump and several thin elongated red schools. Because the camera was set for the old world size, this frame is nearer than the others.</figcaption>
 </figure>
 
 <figure>
   <img src="screenshots/swarm_5.png" alt="Wide view with a band of orange and red cells and several round clumps">
-  <figcaption><b>Figure 4.</b> About 130 seconds in, wide view from a different angle. Lower left: a curved band of orange and red cells beside a larger mixed cyan school, with a chain of blue and purple cells running diagonally away from them. Upper and right: several round purple clumps. This is the kind of view where some schools look like streams or bands and others look like clouds.</figcaption>
+  <figcaption><b>Figure 4.</b> About 130 seconds in, wide view from a different angle. Lower right: curved bands of orange and red cells, one with a cyan school beside it, and a cyan clump. Scattered through the rest of the frame are round purple clumps and a red one, plus loose single cells. Some schools look like streams or bands and others like clouds.</figcaption>
 </figure>
 
 <figure>
   <img src="screenshots/swarm_2.png" alt="Wide view with three round clumps and a chain of cells">
-  <figcaption><b>Figure 5.</b> About 35 seconds in. Three round purple-and-blue clumps at the upper left; lower right: a cyan school with a stringy chain of red, orange and cyan cells extending away from it.</figcaption>
+  <figcaption><b>Figure 5.</b> About 35 seconds in, wide view. By now many schools are short red-and-cyan streaks (cells low on energy), and a few round purple clumps remain.</figcaption>
 </figure>
 
 <h2 id="controls">Controls in this preset</h2>
@@ -289,7 +289,7 @@ energy −= 0.0012                                  (upkeep, every step)</code><
   <tr><td><code>startE</code></td><td class="num">1.0</td></tr>
   <tr><td><code>splitCrowd</code></td><td class="num">26</td></tr>
   <tr><td><code>maxCells</code></td><td class="num">60,000</td></tr>
-  <tr><td><code>minPop</code> / <code>arriveEvery</code></td><td class="num">1000 / 40</td></tr>
+  <tr><td><code>minPop</code> / <code>arriveEvery</code></td><td class="num">2700 / 40</td></tr>
 </table>
 </div>
 

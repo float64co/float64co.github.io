@@ -18,7 +18,7 @@
 
 struct SwarmParams {
     int K = 3;                   // species; k eats (k+1) mod K
-    float world = 100.f;         // cubic world [0, world)^3 (drawn scaled to fill the aquarium)
+    float world = 190.f;         // cubic world [0, world)^3 (drawn scaled to fill the aquarium)
     float R = 6.f;               // neighbor radius: cohesion, alignment, separation, crowding
     float huntR = 40.f;          // how far a cell senses the species it eats
     float fleeR = 12.f;          // how far a cell senses the species that eats it
@@ -44,7 +44,7 @@ struct SwarmParams {
     float eatGain = 0.9f, splitE = 1.6f, startE = 1.0f;
     int splitCrowd = 26;         // a cell only splits if fewer than this many cells are within R of it
     int maxCells = 60000;
-    int minPop = 1000;           // below this many cells, a fresh school arrives from outside the world...
+    int minPop = 7000;           // below this many cells, a fresh school arrives from outside the world...
     int arriveEvery = 40;        // ...at most once per this many steps
 };
 

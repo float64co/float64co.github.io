@@ -549,7 +549,7 @@ void swarmSnapshot() {  // caller holds g_swarmMx
 void swarmSeed(bool withSchools) {
     std::lock_guard<std::mutex> lk(g_swarmMx);
     swarm.clear();
-    if (withSchools) swarm.seed(8, 60);
+    if (withSchools) swarm.seed(55, 60);
     g_swarmSteps = 0;
     g_swEaten = g_swSplit = 0;
     swarmSnapshot();
@@ -601,8 +601,8 @@ void renderSwarm(float alpha) {
     const float scale = (float)N / world;  // world units -> aquarium voxels
     const float off = N / 2.f;
     const float pixPerUnit = g_h / (0.828f * g_dist);
-    const float cellPx = 1.1f * scale * pixPerUnit;
-    const bool points = n > 6000 || cellPx < 5.f;
+    const float cellPx = 0.6f * scale * pixPerUnit;
+    const bool points = n > 14000 || cellPx < 4.f;
     // Color is the CELL's own state (not its species or school), the same rule for every cell:
     //   white = just ate, green = newborn, red = starving, cyan = fleeing, orange = hunting, purple = exploring, blue = calm
     auto look = [&](const float* d, Color& c) {
