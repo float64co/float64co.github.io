@@ -65,10 +65,10 @@
 <p>The world holds free-moving cells of three species. Species <b>A</b> eats <b>B</b>, <b>B</b> eats <b>C</b>, and <b>C</b> eats <b>A</b>, so every species is both predator and prey. All cells run <em>exactly the same</em> rules; species only decides who counts as food and who counts as a threat.</p>
 <p>Each step, a cell: sticks to nearby cells of its own species and matches their heading (which is what makes schools); keeps a little personal space from every cell; chases the nearest prey if it is hungry, otherwise wanders along a heading it holds for a random, heavy-tailed length of time; flees the nearest predator; eats any prey it touches; gains a little energy from the environment and loses a little to live; splits in two when it has enough energy; and starves at zero.</p>
 
-<div class="note warn"><b>Honest summary of the result.</b> Some schools are now torpedo-shaped, but they are not fish. Measured over their positions the schools are about <b>2.6 : 1</b> long-to-wide (about 1.4 : 1 with the direction-aware rules turned off, and about 2.2 : 1 before the latest rules), with no real taper at the ends and no visible swimming wave. A real fish is nearer 4 : 1 and tapered. Many schools in the screenshots are still round clumps. The population is also held up by one rule that is <em>not</em> a per-cell rule: when the total falls below 2700, a fresh school arrives from outside the world (<a href="#notcell">below</a>).</div>
+<div class="note warn"><b>Honest summary of the result.</b> Some schools are now torpedo-shaped, but they are not fish. Measured over their positions the schools are about <b>2.6 : 1</b> long-to-wide (about 1.4 : 1 with the direction-aware rules turned off, and about 2.2 : 1 before the latest rules), with no real taper at the ends and no visible swimming wave. A real fish is nearer 4 : 1 and tapered. Many schools in the screenshots are still round clumps. The population is also held up by one rule that is <em>not</em> a per-cell rule: when the total falls below 7000, a fresh school arrives from outside the world (<a href="#notcell">below</a>).</div>
 
 <h2 id="world">The world and the cell</h2>
-<p>The world is a continuous cube, 140 × 140 × 140 units, with reflecting walls. It is drawn scaled by about 1.14 so that it fills the 160-voxel aquarium box. Time advances in discrete steps (the speed slider sets the interval between steps: slider value ÷ 5 ms, so the default 150 ms is 30 ms per step, about 30 steps per second).</p>
+<p>The world is a continuous cube, 190 × 190 × 190 units, with reflecting walls. It is drawn scaled by about 0.84 (160 ÷ 190) so that it fills the 160-voxel aquarium box. Time advances in discrete steps (the speed slider sets the interval between steps: slider value ÷ 5 ms, so the default 150 ms is 30 ms per step, about 30 steps per second).</p>
 <p>A cell carries this state:</p>
 <table>
   <tr><th>State</th><th>Meaning</th></tr>
@@ -82,7 +82,7 @@
 <h2 id="rules">The rules, in the order a cell applies them</h2>
 
 <h3>1. Sense</h3>
-<p>The cell looks at other cells within three distances. It uses a spatial grid, so only nearby cells are examined.</p>
+<p>The cell looks at other cells within six distances. It uses a spatial grid, so only nearby cells are examined.</p>
 <table>
   <tr><th>Radius</th><th>Value</th><th>What the cell notices there</th></tr>
   <tr><td>Neighborhood <code>R</code></td><td class="num">6</td><td>Cells of any species (counted for crowding and personal space) and cells of its own species (cohesion, alignment).</td></tr>
@@ -204,7 +204,7 @@ energy −= 0.0012                                  (upkeep, every step)</code><
 <p>These parts of the simulation are not something a cell does. They belong to the environment or to setup, and they matter to what you see.</p>
 <ul>
   <li><b>Start.</b> 55 schools per species, 60 cells each, placed at random inside the world (20–170 on each axis), each cell scattered around its school's center (standard deviation about 1.75 units) and all moving with one shared random drift.</li>
-  <li><b>Arrivals.</b> If a species has no cells left, a school of 100 cells of that species appears at a random place. If the total number of cells falls below <b>2700</b>, a school of 100 cells of a random species appears at a random place, at most once every 40 steps. Without this rule my tuning runs kept collapsing to a few dozen cells: I could not find energy settings that sustain the population on their own. So the swarm you see is an ecosystem with a stocking program.</li>
+  <li><b>Arrivals.</b> If a species has no cells left, a school of 100 cells of that species appears at a random place. If the total number of cells falls below <b>7000</b>, a school of 100 cells of a random species appears at a random place, at most once every 40 steps. Without this rule my tuning runs kept collapsing to a few dozen cells: I could not find energy settings that sustain the population on their own. So the swarm you see is an ecosystem with a stocking program.</li>
   <li><b>The three-species ring.</b> Fixed at three species with A→B→C→A.</li>
   <li><b>You.</b> <code>P</code> adds a school of 60 cells; right-drag paints single cells (6 per mouse movement) of one random species.</li>
   <li><b>Simulation vs. display.</b> The simulation runs on its own thread and hands the renderer a snapshot, so rotating and zooming never wait on a step.</li>
@@ -237,7 +237,7 @@ energy −= 0.0012                                  (upkeep, every step)</code><
 <table>
   <tr><th>Input</th><th>Action</th></tr>
   <tr><td><code>1</code></td><td>Select this preset (it is also the default on launch).</td></tr>
-  <tr><td><code>R</code></td><td>Restart with the 24 starting schools.</td></tr>
+  <tr><td><code>R</code></td><td>Restart with the 165 starting schools (55 per species).</td></tr>
   <tr><td><code>P</code></td><td>Add one school of 60 cells of a random species at a random place.</td></tr>
   <tr><td>Right-drag</td><td>Paint cells onto the plane through the center of the aquarium that faces the camera.</td></tr>
   <tr><td>Speed slider / <code>Up</code> / <code>Down</code></td><td>Interval between steps is the slider value ÷ 5 ms.</td></tr>
@@ -252,7 +252,7 @@ energy −= 0.0012                                  (upkeep, every step)</code><
 <table>
   <tr><th>Parameter</th><th class="num">Value</th></tr>
   <tr><td>species <code>K</code></td><td class="num">3</td></tr>
-  <tr><td>world size</td><td class="num">100</td></tr>
+  <tr><td>world size</td><td class="num">190</td></tr>
   <tr><td>neighborhood <code>R</code></td><td class="num">6</td></tr>
   <tr><td><code>huntR</code></td><td class="num">40</td></tr>
   <tr><td><code>fleeR</code></td><td class="num">12</td></tr>
@@ -289,7 +289,7 @@ energy −= 0.0012                                  (upkeep, every step)</code><
   <tr><td><code>startE</code></td><td class="num">1.0</td></tr>
   <tr><td><code>splitCrowd</code></td><td class="num">26</td></tr>
   <tr><td><code>maxCells</code></td><td class="num">60,000</td></tr>
-  <tr><td><code>minPop</code> / <code>arriveEvery</code></td><td class="num">2700 / 40</td></tr>
+  <tr><td><code>minPop</code> / <code>arriveEvery</code></td><td class="num">7000 / 40</td></tr>
 </table>
 </div>
 
