@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Before backpropagation: neural nets, 1957–1967</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --body:"Inter Tight",system-ui,sans-serif;
+  --primary:#088ce0; --second:#d9660f; --link:#0670b5;
+  --bg:#ffffff; --panel:#f4f8fb; --ink:#14202b; --muted:#566675; --line:#d5dee6;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#191919;--panel:#212427;--ink:#eef2f5;--muted:#a7b2bc;--line:#3a4249;--link:#4bb0f0}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.65 var(--body)}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif}
+header{background:var(--primary);color:#fff;padding:14vh 20px 10vh}
+header div,main,footer{max-width:760px;margin:0 auto}
+h1{font-size:clamp(2.2rem,7vw,4rem);line-height:1.08;margin:0 0 .4em}
+header p{font-size:1.25rem;margin:0}
+main,footer{padding:0 20px}
+section{padding-top:64px}
+h2{font-size:1.9rem;line-height:1.2;margin:.1em 0 .6em}
+.year{color:var(--link);font:700 .85rem/1 var(--body);letter-spacing:.12em;text-transform:uppercase}
+a{color:var(--link)}
+figure{margin:28px 0;padding:18px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+figcaption,.note{font:.85rem/1.5 var(--body);color:var(--muted)}
+figcaption{margin-top:10px}
+svg{display:block;width:100%;height:auto;overflow:visible;font:13px var(--body)}
+svg text{fill:var(--ink)}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font:.9rem var(--body);margin-bottom:12px}
+button{font:inherit;padding:6px 14px;border-radius:6px;border:1px solid var(--primary);background:transparent;color:var(--ink);cursor:pointer}
+button[aria-pressed="true"]{background:var(--primary);color:#fff}
+.read{font:600 .95rem var(--body);margin:8px 0}
+.key{display:flex;flex-wrap:wrap;gap:16px;font:.85rem var(--body);margin-bottom:8px}
+.key i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;background:var(--primary)}
+.key i.b{background:var(--second);border-radius:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:600px){.two{grid-template-columns:1fr}}
+.axis path,.axis line{stroke:var(--line)}
+.axis text{fill:var(--muted)}
+details{font:.85rem var(--body);margin-top:8px}
+table{border-collapse:collapse;margin-top:6px;width:100%}
+td,th{border-bottom:1px solid var(--line);padding:4px 8px;text-align:left;font-variant-numeric:tabular-nums}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font:.8rem/1.4 var(--body);padding:6px 9px;border-radius:6px;display:none;max-width:260px;z-index:9}
+blockquote{margin:24px 0;padding-left:18px;border-left:4px solid var(--primary);font-size:1.2rem}
+footer{padding-top:56px;padding-bottom:80px;font-size:.95rem}
+.photo{margin:28px 0;padding:0;background:none;border:0}
+.photo img{display:block;width:100%;height:auto;border-radius:8px}
+.side{float:right;width:220px;margin:4px 0 16px 24px}
+.people{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:28px 0}
+.people .photo{margin:0}
+.people img{aspect-ratio:3/4;object-fit:cover;object-position:top}
+h3,figure:not(.photo){clear:both}
+section{display:flow-root}
+@media(max-width:560px){.side{float:none;width:70%;margin:20px auto}}
+</style>
+</head>
+<body>
+<header><div>
+<h1>Before backpropagation</h1>
+<p>Ten years in which machines began to learn from their mistakes, ran into a wall, and started to get past it: from Rosenblatt’s perceptron (1957) to Amari’s multilayer learning (1967).</p>
+</div></header>
+
+<main>
+<section>
+<div class="year">Prologue · 1943–1949</div>
+<h2>A neuron made of logic</h2>
+<figure class="photo side"><img src="img/pitts.jpg" alt="Black and white photo of Walter Pitts and Jerome Lettvin"><figcaption>Walter Pitts with his colleague Jerome Lettvin. <span>Photo: <a href="https://commons.wikimedia.org/wiki/File:Lettvin_Pitts.jpg">Iapx86</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</span></figcaption></figure>
+<p>In 1943 Warren McCulloch and Walter Pitts described an idealised neuron: it adds up its inputs and fires if the total reaches a threshold. Wired together, such units can carry out logical operations. But someone has to choose the wiring. Nothing in the model learns from examples.</p>
+<p>In 1949 Donald Hebb proposed that the connection between two cells strengthens when one repeatedly helps to fire the other. It suggested where learning might live: in the strength of the connections.</p>
+</section>
+
+<section>
+<div class="year">1957–1958</div>
+<h2>Rosenblatt’s perceptron</h2>
+<figure class="photo side"><img src="img/rosenblatt.jpg" alt="Portrait of a young Frank Rosenblatt"><figcaption>Frank Rosenblatt as a young student. <span>Photo: <a href="https://commons.wikimedia.org/wiki/File:Frank_Rosenblatt.jpg">unknown photographer</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</span></figcaption></figure>
+<p>Frank Rosenblatt, a psychologist at the Cornell Aeronautical Laboratory, set out his design in a January 1957 report, <em>The Perceptron: A Perceiving and Recognizing Automaton</em>. His question was about brains as much as machines: how could a system with largely random wiring come to recognise anything?</p>
+<p>In July 1958 the US Office of Naval Research showed it to the press, simulated on an IBM 704. According to <a href="https://news.cornell.edu/stories/2019/09/professors-perceptron-paved-way-ai-60-years-too-soon">Cornell’s account</a>, after 50 trials on punch cards it had learned to tell cards marked on the left from cards marked on the right. His <em>Psychological Review</em> paper followed that year.</p>
+<figure class="photo "><img src="img/ibm704.jpg" alt="A man and a woman working at an IBM 704 computer"><figcaption>An IBM 704, the computer model used for the 1958 demonstration. This one was at NACA Langley. <span>Photo: <a href="https://commons.wikimedia.org/wiki/File:IBM_Electronic_Data_Processing_Machine_-_GPN-2000-001881.jpg">NASA</a>, public domain.</span></figcaption></figure>
+<p>The publicity ran far ahead of the machine. <em>The New York Times</em> reported that the Navy expected an electronic computer that would “walk, talk, see, write, reproduce itself and be conscious of its existence”.</p>
+<h3>The rule: change only when wrong</h3>
+<p>The perceptron multiplies each input by a weight, adds them, and answers according to the sign. If the answer is right, nothing changes. If it is wrong, the weights move toward the example it missed (or away from it). Geometrically, the weights define a line, and each mistake nudges the line.</p>
+<figure>
+<div class="key"><span><i></i>Class A (circles)</span><span><i class="b"></i>Class B (squares)</span></div>
+<div class="controls">
+  <button id="pStep">Correct one mistake</button>
+  <button id="pRun">Run</button>
+  <button id="pNew">New cards</button>
+</div>
+<div class="read" id="pRead" aria-live="polite"></div>
+<svg id="perc" viewBox="0 0 440 440" role="img" aria-label="Perceptron decision line learning to separate two classes"></svg>
+<figcaption>A modern illustration with made-up data, not Rosenblatt’s. The ringed point is the mistake just used to move the line.</figcaption>
+</figure>
+</section>
+
+<section>
+<div class="year">1958–1960</div>
+<h2>The Mark I: weights turned by motors</h2>
+<p>The perceptron then became hardware. In the Mark I, a 20×20 array of photocells looked at an image. These fed association units through connections that were wired at random and never changed. Only the connections into the output units learned. Their weights were potentiometers, turned by electric motors.</p>
+<figure>
+<svg id="mark" viewBox="0 0 700 360" role="img" aria-label="Mark I layers: 400 photocells, 512 association units, 8 response units"></svg>
+<figcaption>Point at a photocell to see where its signal goes. Unit counts are for one version of the machine; the particular wires drawn here are invented.</figcaption>
+</figure>
+<figure class="photo "><img src="img/mark1.jpg" alt="A man adjusting the Mark I Perceptron's camera, facing a large letter C"><figcaption>The Mark I facing a letter “C”. <span>Photo: <a href="https://commons.wikimedia.org/wiki/File:330-PSA-80-60_(USN_710739)_(20897323365).jpg">US Navy</a>, public domain.</span></figcaption></figure>
+<p>This is the crucial limit. The machine had several layers of units, but only <strong>one layer of learned weights</strong>. The random middle layer might happen to provide useful features. It could not invent better ones.</p>
+<p class="note">Sources disagree on when the Mark I was “finished”: dates from 1958 to 1960 appear. One account has assembly and testing in the second half of 1959 and a public demonstration on 23 June 1960.</p>
+</section>
+
+<section>
+<div class="year">1960</div>
+<h2>A rival rule: Widrow and Hoff’s ADALINE</h2>
+<figure class="photo side"><img src="img/hoff.jpg" alt="Portrait of Marcian Hoff"><figcaption>Marcian “Ted” Hoff, photographed in 2009. <span>Photo: <a href="https://commons.wikimedia.org/wiki/File:Marcian_Ted_Hoff_(cropped).jpg">Dicklyon</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</span></figcaption></figure>
+<p>At Stanford, Bernard Widrow and his student Marcian Hoff built the ADALINE. It looked similar, but learned from a different signal. The perceptron asks only <em>was the answer wrong?</em> Their least mean squares (LMS) rule asks <em>how far was the weighted sum from the target?</em> and steps downhill on the squared error, even when the answer is already right.</p>
+<figure class="photo "><img src="img/widrow.jpg" alt="Bernard Widrow seated in front of bookshelves"><figcaption>Bernard Widrow, from a picture with an ADALINE published in 1963. <span>Photo: <a href="https://commons.wikimedia.org/wiki/File:Bernard_Widrow_with_ADALINE.jpg">Stanford Today</a>, listed as public domain.</span></figcaption></figure>
+<figure>
+<div class="key"><span><i></i>Class A</span><span><i class="b"></i>Class B</span><span>Solid line: perceptron</span><span>Dashed line: LMS</span></div>
+<div class="controls"><button id="aRun">Train on new data</button></div>
+<div class="read" id="aRead"></div>
+<svg id="ada" viewBox="0 0 440 440" role="img" aria-label="Perceptron and LMS decision lines on the same data"></svg>
+<figcaption>Made-up, overlapping data. The perceptron line keeps jumping as long as any point is wrong; LMS with a small step settles near a compromise. Both lines are shown after 40 passes.</figcaption>
+</figure>
+<p>That idea, measure an error smoothly and follow its slope downhill, is the one that would later open up hidden layers. Widrow’s group also wired ADALINEs into networks (MADALINEs), but their rules of the time did not train more than one layer of weights by gradient.</p>
+</section>
+
+<section>
+<div class="year">1962</div>
+<h2>A guarantee</h2>
+<p>Perceptron learning came with a theorem. If some line separates the two classes with room to spare, the rule will find a separating line after a finite number of mistakes. Albert Novikoff’s well-known 1962 proof puts the limit at <strong>(R/γ)²</strong>, where R is the distance of the farthest example from the origin and γ (the margin) is the clearance around the separating line. H. D. Block and others worked on the same result.</p>
+<figure>
+<div class="key"><span><i></i>Mistakes actually made</span><span><i class="b"></i>Novikoff’s bound</span></div>
+<svg id="nov" viewBox="0 0 640 340" role="img" aria-label="Perceptron mistakes compared with the theoretical bound across margins"></svg>
+<details><summary>Table of values</summary><table id="novT"></table></details>
+<figcaption>Simulated live in your browser: 200 random points at each margin, with a line through the origin. Note the logarithmic vertical scale.</figcaption>
+</figure>
+<p>The condition matters: <em>if some line separates the classes</em>. The theorem says nothing good about problems where none does.</p>
+</section>
+
+<section>
+<div class="year">The wall</div>
+<h2>Four points no line can split</h2>
+<p>Take “exclusive or”: answer yes if exactly one of two inputs is on. Drag the ends of the line and try to get all four right.</p>
+<figure>
+<div class="key"><span><i></i>Yes (circles)</span><span><i class="b"></i>No (squares)</span></div>
+<div class="controls">
+  <button id="xOne" aria-pressed="true">One line</button>
+  <button id="xTwo" aria-pressed="false">Add a hidden layer</button>
+  <button id="xFlip">Swap the line’s sides</button>
+</div>
+<div class="read" id="xRead" aria-live="polite"></div>
+<svg id="xor" viewBox="0 0 440 440" role="img" aria-label="The XOR problem with a draggable decision line"></svg>
+<figcaption>Two hidden units draw two lines, and the output unit says yes to the band between them. Here the weights are set by hand.</figcaption>
+</figure>
+<p>A second layer solves it. The difficulty is <em>learning</em> it. When the network answers wrongly, which hidden unit was to blame? Nobody tells a hidden unit what it should have said. (Minsky and Papert’s famous book on the limits of perceptrons came in 1969, after the period covered here.)</p>
+<div class="people">
+<figure class="photo "><img src="img/minsky.jpg" alt="Portrait of Marvin Minsky"><figcaption>Marvin Minsky, later in life. <span>Photo: <a href="https://commons.wikimedia.org/wiki/File:Marvin_Minsky_at_OLPCb_(3x4_cropped).jpg">Sethwoodworth</a>, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</span></figcaption></figure>
+<figure class="photo "><img src="img/papert.jpg" alt="Seymour Papert leaning over a dome-shaped robot"><figcaption>Seymour Papert with a turtle robot. <span>Photo: <a href="https://commons.wikimedia.org/wiki/File:Seymour_Papert.jpg">Matematicamente.it</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</span></figcaption></figure>
+</div>
+</section>
+
+<section>
+<div class="year">1961–1965</div>
+<h2>Reaching for depth</h2>
+<p>People saw the problem early and attacked it from several directions.</p>
+<ul>
+<li><strong>Karl Steinbuch and Roger David Joseph (1961)</strong> discussed multilayer machines; Joseph offered early ideas on training hidden units.</li>
+<li><strong>Rosenblatt (1962)</strong>, in <em>Principles of Neurodynamics</em>, studied networks with two adjustable layers and wrote of “back-propagating errors”. It was not today’s backpropagation algorithm, and he had no general method for training many layers.</li>
+<li><strong>Widrow’s MADALINE Rule I (1962)</strong> trained one layer of a two-layer network, leaving the other fixed.</li>
+<li><strong>Alexey Ivakhnenko and Valentin Lapa (1965)</strong>, in Ukraine, built deep networks a layer at a time, fitting each by regression and keeping the useful units. This was working deep learning, but not end-to-end gradient training.</li>
+</ul>
+<div class="people">
+<figure class="photo "><img src="img/steinbuch.jpg" alt="Karl Steinbuch speaking at a lectern"><figcaption>Karl Steinbuch, speaking at a party conference years later. <span>Photo: <a href="https://commons.wikimedia.org/wiki/File:Bundesarchiv_B_145_Bild-F046476-0002,_M%C3%BCnchen,_CSU-Parteitag,_Steinbuch.jpg">Storz, German Federal Archive</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/de/">CC BY-SA 3.0 DE</a>.</span></figcaption></figure>
+<figure class="photo "><img src="img/ivakhnenko.jpg" alt="Portrait of Alexey Ivakhnenko"><figcaption>Alexey Ivakhnenko, Kyiv, 1967. <span>Photo: <a href="https://en.wikipedia.org/wiki/File:Alexey_Ivakhnenko,_Kyiv_1967.jpg">Perelom</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</span></figcaption></figure>
+</div>
+</section>
+
+<section>
+<div class="year">1967</div>
+<h2>Amari: let the error flow downhill, everywhere</h2>
+<figure class="photo side"><img src="img/amari.jpg" alt="Portrait of Shun’ichi Amari smiling"><figcaption>Shun’ichi Amari in 2019, on receiving Japan’s Order of Culture. <span>Photo: <a href="https://commons.wikimedia.org/wiki/File:Shunichi_Amari_cropped_Shunichi_Amari_201911.jpg">Japan Cabinet Office</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</span></figcaption></figure>
+<p>In June 1967 Shun’ichi Amari published <em>A Theory of Adaptive Pattern Classifiers</em>. It treats learning as <strong>stochastic gradient descent</strong>: show one example, measure a smooth loss, and move every adjustable parameter a small step in the direction that reduces it. Then repeat.</p>
+<p>The same rule can apply to parameters buried inside a network. Amari’s student Saito ran computer experiments on a <strong>five-layer network with two layers of modifiable weights</strong>, which learned internal representations for classes that no straight line could separate.</p>
+<figure>
+<div class="key"><span><i></i>Inner class (circles)</span><span><i class="b"></i>Outer class (squares)</span></div>
+<div class="controls">
+  <button id="nRun">Train</button>
+  <button id="nReset">Start over</button>
+  <label>Step size <input id="lr" type="range" min="0.01" max="0.15" step="0.01" value="0.05"> <b id="lrv"></b></label>
+</div>
+<div class="read" id="nRead"></div>
+<div class="two">
+  <div><svg id="netIn" viewBox="0 0 300 300" role="img" aria-label="Input space and the network's decision regions"></svg><figcaption>What goes in. Shading shows the network’s answer.</figcaption></div>
+  <div><svg id="netHid" viewBox="0 0 300 300" role="img" aria-label="The same points as seen by the last hidden layer"></svg><figcaption>What the last hidden layer “sees”. Watch the classes pull apart.</figcaption></div>
+</div>
+<figcaption><strong>A modern stand-in, not a reconstruction of Saito’s experiment.</strong> This network (2 inputs, 8 units, 2 units, 1 output) uses smooth units and computes its gradients by backpropagation. Its shape and data are chosen to be easy to watch.</figcaption>
+</figure>
+<p>Nobody told the hidden units what to do. Their roles emerged from one instruction applied over and over: reduce the error.</p>
+<p class="note"><strong>How firm is this?</strong> I have not read the 1967 paper or Saito’s thesis. The account of the experiment comes from later writing, chiefly <a href="https://people.idsia.ch/~juergen/who-invented-backpropagation.html">Jürgen Schmidhuber’s history</a>, which cites Amari’s 1968 book and Saito’s 1967 Kyushu University master’s thesis. Schmidhuber argues strongly in priority disputes. The accounts consulted give no dataset or error rates, and they separate Amari’s method from the backpropagation algorithm as known today.</p>
+</section>
+
+<section>
+<div class="year">Looking back</div>
+<h2>The decade on one line</h2>
+<figure>
+<div class="key"><span><i></i>One trained layer or theory of it</span><span><i class="b"></i>Toward many layers</span></div>
+<svg id="time" viewBox="0 0 700 250" role="img" aria-label="Timeline from 1957 to 1967"></svg>
+<details><summary>Table of events</summary><table id="timeT"></table></details>
+</figure>
+<blockquote>The perceptron showed that a machine could adjust itself. The harder question was how to adjust the parts that nobody could grade directly.</blockquote>
+<p>Amari’s work did not end the story. Efficient backpropagation was published by Seppo Linnainmaa in 1970 in general form, applied to neural networks by Paul Werbos and others, and made widely known by Rumelhart, Hinton and Williams in 1986.</p>
+</section>
+</main>
+
+<footer>
+<h3>Sources and further reading</h3>
+<ul>
+<li>Rosenblatt, “The perceptron: a probabilistic model for information storage and organization in the brain”, <em>Psychological Review</em> 65 (1958)</li>
+<li><a href="https://en.wikipedia.org/wiki/Perceptron">Perceptron</a>, <a href="https://en.wikipedia.org/wiki/Mark_I_Perceptron">Mark I Perceptron</a>, <a href="https://en.wikipedia.org/wiki/ADALINE">ADALINE</a> and <a href="https://en.wikipedia.org/wiki/Multilayer_perceptron">Multilayer perceptron</a> (Wikipedia)</li>
+<li>Amari, “A theory of adaptive pattern classifiers”, <em>IEEE Transactions on Electronic Computers</em> EC-16 (1967), <a href="https://doi.org/10.1109/PGEC.1967.264666">doi:10.1109/PGEC.1967.264666</a></li>
+<li>Schmidhuber, <a href="https://people.idsia.ch/~juergen/deep-learning-history.html">Annotated history of modern AI and deep learning</a></li>
+</ul>
+<p class="note">The <em>New York Times</em> wording is quoted secondhand. Every interactive figure is a modern illustration. No freely licensed photo turned up for McCulloch, Hebb, Novikoff, Block, Joseph, Lapa or Saito.</p>
+</footer>
+<div id="tip"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script>
+if (!window.d3) document.querySelector("main").insertAdjacentHTML("afterbegin",
+  "<p><strong>The figures need the D3 library, which did not load. Check your internet connection and reload.</strong></p>");
+
+const $ = id => document.getElementById(id);
+const P = "var(--primary)", S = "var(--second)", INK = "var(--ink)", MUTED = "var(--muted)", LINE = "var(--line)", BG = "var(--bg)";
+const tip = (sel, text) => sel
+  .on("pointermove.tip", (e, d) => { const t = $("tip"); t.textContent = text(d); t.style.display = "block";
+    t.style.left = Math.min(e.clientX + 12, innerWidth - 270) + "px"; t.style.top = e.clientY + 14 + "px"; })
+  .on("pointerleave.tip", () => $("tip").style.display = "none");
+const rand = (a, b) => a + Math.random() * (b - a);
+const sym = c => d3.symbol(c > 0 ? d3.symbolCircle : d3.symbolSquare, 80)();
+
+/* plane with coordinates in [-1.2, 1.2] */
+const px = d3.scaleLinear([-1.2, 1.2], [20, 420]), py = d3.scaleLinear([-1.2, 1.2], [420, 20]);
+function plane(id) {
+  const svg = d3.select(id);
+  svg.append("rect").attr("x", 20).attr("y", 20).attr("width", 400).attr("height", 400).attr("fill", BG).attr("stroke", LINE);
+  svg.append("clipPath").attr("id", id.slice(1) + "c").append("rect").attr("x", 20).attr("y", 20).attr("width", 400).attr("height", 400);
+  return svg;
+}
+function points(g, data) {
+  g.selectAll("path.pt").data(data).join("path").attr("class", "pt")
+    .attr("d", d => sym(d.y)).attr("fill", d => d.y > 0 ? P : S).attr("stroke", BG).attr("stroke-width", 2)
+    .attr("transform", d => `translate(${px(d.x[0])},${py(d.x[1])})`);
+}
+/* draw w0 + w1*a + w2*b = 0 */
+function setLine(sel, [b, w1, w2]) {
+  const n = Math.hypot(w1, w2);
+  if (!n) return sel.attr("opacity", 0);
+  const cx = -b * w1 / (n * n), cy = -b * w2 / (n * n), dx = -w2 / n * 4, dy = w1 / n * 4;
+  sel.attr("opacity", 1).attr("x1", px(cx - dx)).attr("y1", py(cy - dy)).attr("x2", px(cx + dx)).attr("y2", py(cy + dy));
+}
+const score = (w, x) => w[0] + w[1] * x[0] + w[2] * x[1];
+const wrong = (w, data) => data.filter(d => d.y * score(w, d.x) <= 0);
+
+/* Perceptron */
+(function () {
+  const svg = plane("#perc");
+  const line = svg.append("line").attr("clip-path", "url(#percc)").attr("stroke", INK).attr("stroke-width", 2);
+  const g = svg.append("g");
+  const ring = svg.append("circle").attr("r", 12).attr("fill", "none").attr("stroke", INK).attr("stroke-width", 2);
+  let data, w, mistakes, timer;
+  function reset() {
+    stop();
+    const a = rand(0, 2 * Math.PI), t = [rand(-.2, .2), Math.cos(a), Math.sin(a)];
+    data = [];
+    while (data.length < 40) { const x = [rand(-1, 1), rand(-1, 1)], s = score(t, x); if (Math.abs(s) > .12) data.push({ x, y: Math.sign(s) }); }
+    w = [0, 0, 0]; mistakes = 0; points(g, data); draw();
+  }
+  function draw(last) {
+    setLine(line, w);
+    ring.attr("opacity", last ? 1 : 0);
+    if (last) ring.attr("cx", px(last.x[0])).attr("cy", py(last.x[1]));
+    const n = wrong(w, data).length;
+    $("pRead").textContent = `Corrections made: ${mistakes} · points still wrong: ${n}` + (n ? "" : ". Done: the line separates the classes.");
+  }
+  function step() {
+    const bad = wrong(w, data);
+    if (!bad.length) return stop();
+    const d = bad[Math.floor(Math.random() * bad.length)];
+    w = [w[0] + d.y, w[1] + d.y * d.x[0], w[2] + d.y * d.x[1]];
+    mistakes++; draw(d);
+  }
+  function stop() { clearInterval(timer); timer = null; $("pRun").textContent = "Run"; }
+  $("pStep").onclick = () => { stop(); step(); };
+  $("pRun").onclick = () => { if (timer) return stop(); $("pRun").textContent = "Pause"; timer = setInterval(step, 220); };
+  $("pNew").onclick = reset; reset();
+})();
+
+/* Mark I */
+(function () {
+  const svg = d3.select("#mark"), rng = d3.randomLcg(7);
+  const sU = d3.range(400).map(i => ({ i, x: 20 + (i % 20) * 9, y: 80 + Math.floor(i / 20) * 9 }));
+  const aU = d3.range(512).map(i => ({ x: 310 + (i % 16) * 9, y: 35 + Math.floor(i / 16) * 9.3 }));
+  const rU = d3.range(8).map(i => ({ x: 640, y: 68 + i * 30 }));
+  const links = svg.append("g");
+  const dots = (data, r, fill) => svg.append("g").selectAll("circle").data(data).join("circle").attr("cx", d => d.x).attr("cy", d => d.y).attr("r", r).attr("fill", fill);
+  const s = dots(sU, 3.2, MUTED), a = dots(aU, 3, MUTED); dots(rU, 8, P);
+  [[105, 62, "400 photocells"], [377, 18, "512 association units"], [640, 46, "8 response units"],
+   [240, 345, "fixed, random wiring"], [530, 345, "learned weights"]]
+    .forEach(([x, y, t]) => svg.append("text").attr("x", x).attr("y", y).attr("text-anchor", "middle").text(t));
+  const wires = sU.map(() => d3.range(5).map(() => Math.floor(rng() * 512)));
+  function show(d) {
+    const hit = wires[d.i];
+    const seg = hit.map(j => [d, aU[j], MUTED]).concat(hit.flatMap(j => rU.map(r => [aU[j], r, P])));
+    links.selectAll("line").data(seg).join("line").attr("x1", l => l[0].x).attr("y1", l => l[0].y).attr("x2", l => l[1].x).attr("y2", l => l[1].y)
+      .attr("stroke", l => l[2]).attr("stroke-width", l => l[2] === P ? .6 : 1.2).attr("opacity", l => l[2] === P ? .45 : .9);
+    s.attr("fill", u => u === d ? S : MUTED).attr("r", u => u === d ? 5 : 3.2);
+    a.attr("fill", (u, j) => hit.includes(j) ? S : MUTED);
+  }
+  s.on("pointerenter click", (e, d) => show(d));
+  show(sU[189]);
+})();
+
+/* Perceptron vs LMS */
+(function () {
+  const svg = plane("#ada");
+  const l1 = svg.append("line"), l2 = svg.append("line").attr("stroke-dasharray", "8 5");
+  [l1, l2].forEach(l => l.attr("clip-path", "url(#adac)").attr("stroke", INK).attr("stroke-width", 2));
+  const g = svg.append("g");
+  function run() {
+    const noise = d3.randomNormal(0, .3);
+    const data = d3.range(60).map(i => { const y = i % 2 ? 1 : -1; return { y, x: [y * .35 + noise(), y * .25 + noise()] }; });
+    let w = [0, 0, 0], v = [0, 0, 0];
+    for (let e = 0; e < 40; e++) for (const d of d3.shuffle(data.slice())) {
+      const f = [1, ...d.x];
+      if (d.y * score(w, d.x) <= 0) w = w.map((q, i) => q + d.y * f[i]);
+      const err = d.y - score(v, d.x);
+      v = v.map((q, i) => q + .01 * err * f[i]);
+    }
+    points(g, data); setLine(l1, w); setLine(l2, v);
+    $("aRead").textContent = `Points wrong: perceptron ${wrong(w, data).length}, LMS ${wrong(v, data).length} (of ${data.length})`;
+  }
+  $("aRun").onclick = run; run();
+})();
+
+/* Convergence bound */
+(function () {
+  const rows = [.02, .04, .06, .1, .15, .2, .3, .4].map(m => {
+    const data = [];
+    while (data.length < 200) { const x = [rand(-1, 1), rand(-1, 1)]; if (Math.abs(x[0]) >= m) data.push({ x, y: Math.sign(x[0]) }); }
+    let w = [0, 0], k = 0, bad = true;
+    while (bad) { bad = false; for (const d of data) if (d.y * (w[0] * d.x[0] + w[1] * d.x[1]) <= 0) { w = [w[0] + d.y * d.x[0], w[1] + d.y * d.x[1]]; k++; bad = true; } }
+    const gamma = d3.min(data, d => Math.abs(d.x[0])), R = d3.max(data, d => Math.hypot(...d.x));
+    return { gamma, k, bound: (R / gamma) ** 2 };
+  });
+  const svg = d3.select("#nov");
+  const x = d3.scaleLinear([0, .42], [55, 615]), y = d3.scaleLog([1, d3.max(rows, d => d.bound) * 1.3], [290, 15]);
+  svg.append("g").attr("class", "axis").attr("transform", "translate(0,290)").call(d3.axisBottom(x).ticks(8));
+  svg.append("g").attr("class", "axis").attr("transform", "translate(55,0)").call(d3.axisLeft(y).ticks(5, "~s"));
+  svg.append("text").attr("x", 335).attr("y", 328).attr("text-anchor", "middle").text("margin γ (wider is easier)");
+  svg.append("path").attr("d", d3.line(d => x(d.gamma), d => y(d.bound))(rows)).attr("fill", "none").attr("stroke", S).attr("stroke-width", 2);
+  const marks = (val, shape, fill, label) => tip(svg.append("g").selectAll("path").data(rows).join("path")
+    .attr("d", d3.symbol(shape, 90)()).attr("fill", fill).attr("stroke", BG).attr("stroke-width", 2)
+    .attr("transform", d => `translate(${x(d.gamma)},${y(Math.max(1, val(d)))})`),
+    d => `γ = ${d.gamma.toFixed(3)} · ${label}: ${Math.round(val(d)).toLocaleString()}`);
+  marks(d => d.bound, d3.symbolSquare, S, "bound");
+  marks(d => d.k, d3.symbolCircle, P, "mistakes");
+  $("novT").innerHTML = "<tr><th>Margin γ</th><th>Mistakes</th><th>Bound</th></tr>" +
+    rows.map(d => `<tr><td>${d.gamma.toFixed(3)}</td><td>${d.k}</td><td>${Math.round(d.bound).toLocaleString()}</td></tr>`).join("");
+})();
+
+/* XOR */
+(function () {
+  const svg = plane("#xor");
+  const data = [[-.7, -.7, -1], [.7, .7, -1], [-.7, .7, 1], [.7, -.7, 1]].map(([a, b, y]) => ({ x: [a, b], y }));
+  const band = svg.append("path").attr("clip-path", "url(#xorc)").attr("fill", P).attr("opacity", .18)
+    .attr("d", "M" + [[-2, 1.3], [1.3, -2], [2, -1.3], [-1.3, 2]].map(([a, b]) => [px(a), py(b)]).join("L") + "Z");
+  const two = svg.append("g").attr("clip-path", "url(#xorc)");
+  [[.7, 1, 1], [-.7, 1, 1]].forEach(w => setLine(two.append("line").attr("stroke", INK).attr("stroke-width", 2), w));
+  const line = svg.append("line").attr("clip-path", "url(#xorc)").attr("stroke", INK).attr("stroke-width", 3);
+  points(svg.append("g"), data);
+  const ends = [[-1, .1], [1, .1]];
+  let flip = 1, hidden = false;
+  const h = svg.append("g").selectAll("circle").data(ends).join("circle").attr("r", 11).attr("fill", BG).attr("stroke", INK).attr("stroke-width", 3).style("cursor", "grab").style("touch-action", "none")
+    .call(d3.drag().container(svg.node()).subject((e, d) => ({ x: px(d[0]), y: py(d[1]) })).on("drag", (e, d) => {
+      d[0] = Math.max(-1.2, Math.min(1.2, px.invert(e.x))); d[1] = Math.max(-1.2, Math.min(1.2, py.invert(e.y))); draw();
+    }));
+  function draw() {
+    const [[ax, ay], [bx, by]] = ends;
+    const w1 = -(by - ay) * flip, w2 = (bx - ax) * flip, w = [-(w1 * ax + w2 * ay), w1, w2];
+    setLine(line, w);
+    if (hidden) line.attr("opacity", 0);
+    h.attr("cx", d => px(d[0])).attr("cy", d => py(d[1])).attr("display", hidden ? "none" : null);
+    band.attr("display", hidden ? null : "none"); two.attr("display", hidden ? null : "none");
+    $("xRead").textContent = hidden ? "4 of 4 right: yes inside the shaded band, no outside it."
+      : `${4 - wrong(w, data).length} of 4 right. The top side starts as “yes”; swap it if you like.`;
+    $("xOne").setAttribute("aria-pressed", !hidden); $("xTwo").setAttribute("aria-pressed", hidden);
+    $("xFlip").disabled = hidden;
+  }
+  $("xOne").onclick = () => { hidden = false; draw(); };
+  $("xTwo").onclick = () => { hidden = true; draw(); };
+  $("xFlip").onclick = () => { flip *= -1; draw(); };
+  draw();
+})();
+
+/* Multilayer net trained by stochastic gradient descent */
+(function () {
+  const data = d3.range(160).map(i => {
+    const y = i % 2 ? 1 : -1, r = y > 0 ? Math.sqrt(Math.random()) * .45 : rand(.72, 1.05), a = rand(0, 2 * Math.PI);
+    return { x: [r * Math.cos(a), r * Math.sin(a)], y };
+  });
+  const sx = d3.scaleLinear([-1.15, 1.15], [0, 300]), sy = d3.scaleLinear([-1.15, 1.15], [300, 0]);
+  const n = 30, cells = d3.range(n * n).map(i => [sx.invert((i % n + .5) * 300 / n), sy.invert((Math.floor(i / n) + .5) * 300 / n)]);
+  const inS = d3.select("#netIn"), hid = d3.select("#netHid");
+  const bg = inS.append("g").selectAll("rect").data(cells).join("rect").attr("x", (d, i) => i % n * 10).attr("y", (d, i) => Math.floor(i / n) * 10).attr("width", 10.5).attr("height", 10.5);
+  hid.append("rect").attr("width", 300).attr("height", 300).attr("fill", BG).attr("stroke", LINE);
+  const out = hid.append("line").attr("stroke", INK).attr("stroke-width", 2);
+  const mk = svg => svg.append("g").selectAll("path").data(data).join("path").attr("d", d => sym(d.y)).attr("fill", d => d.y > 0 ? P : S).attr("stroke", BG).attr("stroke-width", 1.5);
+  const pIn = mk(inS).attr("transform", d => `translate(${sx(d.x[0])},${sy(d.x[1])})`), pH = mk(hid);
+  hid.append("clipPath").attr("id", "hc").append("rect").attr("width", 300).attr("height", 300);
+  out.attr("clip-path", "url(#hc)");
+  let A, B, C, seen, timer;
+  const unit = k => d3.range(k).map(() => rand(-1, 1));
+  function init() { A = d3.range(8).map(() => unit(3)); B = d3.range(2).map(() => unit(9)); C = unit(3); seen = 0; }
+  const dot = (w, v) => v.reduce((s, q, i) => s + w[i] * q, w[v.length]);
+  function forward(x) {
+    const h = A.map(w => Math.tanh(dot(w, x))), k = B.map(w => Math.tanh(dot(w, h)));
+    return { h, k, o: Math.tanh(dot(C, k)) };
+  }
+  function learn(d, lr) {
+    const { h, k, o } = forward(d.x);
+    const dO = (o - d.y) * (1 - o * o);
+    const dK = k.map((v, j) => dO * C[j] * (1 - v * v));
+    const dH = h.map((v, i) => (dK[0] * B[0][i] + dK[1] * B[1][i]) * (1 - v * v));
+    const upd = (w, delta, v) => { v.forEach((q, i) => w[i] -= lr * delta * q); w[v.length] -= lr * delta; };
+    upd(C, dO, k); B.forEach((w, j) => upd(w, dK[j], h)); A.forEach((w, i) => upd(w, dH[i], d.x));
+    seen++;
+  }
+  function draw() {
+    bg.attr("fill", d => forward(d).o > 0 ? P : S).attr("opacity", d => .06 + .3 * Math.abs(forward(d).o));
+    pH.attr("transform", d => { const k = forward(d.x).k; return `translate(${150 + k[0] * 135},${150 - k[1] * 135})`; });
+    const [a, b, c] = C, m = Math.hypot(a, b) || 1, cx = -c * a / (m * m), cy = -c * b / (m * m), dx = -b / m * 4, dy = a / m * 4;
+    out.attr("x1", 150 + (cx - dx) * 135).attr("y1", 150 - (cy - dy) * 135).attr("x2", 150 + (cx + dx) * 135).attr("y2", 150 - (cy + dy) * 135);
+    const loss = d3.mean(data, d => (forward(d.x).o - d.y) ** 2 / 2), ok = data.filter(d => d.y * forward(d.x).o > 0).length;
+    $("nRead").textContent = `Examples seen: ${seen.toLocaleString()} · error: ${loss.toFixed(3)} · correct: ${ok} of ${data.length}`;
+  }
+  function stop() { clearInterval(timer); timer = null; $("nRun").textContent = "Train"; }
+  $("nRun").onclick = () => {
+    if (timer) return stop();
+    $("nRun").textContent = "Pause";
+    timer = setInterval(() => {
+      for (let i = 0; i < 80; i++) learn(data[Math.floor(Math.random() * data.length)], +$("lr").value);
+      draw(); if (seen >= 60000) stop();
+    }, 60);
+  };
+  $("nReset").onclick = () => { stop(); init(); draw(); };
+  $("lr").oninput = () => $("lrv").textContent = $("lr").value;
+  $("lr").oninput(); init(); draw();
+})();
+
+/* Timeline */
+(function () {
+  const events = [
+    [1957, "Perceptron report", 0], [1958, "Press demonstration and Psychological Review paper", 0],
+    [1960, "Mark I shown publicly; ADALINE and LMS", 0], [1961, "Steinbuch and Joseph discuss multilayer machines", 1],
+    [1962, "Convergence proof (Novikoff)", 0], [1962.35, "Principles of Neurodynamics; MADALINE Rule I", 1],
+    [1965, "Ivakhnenko and Lapa train deep nets layer by layer", 1], [1967, "Amari: stochastic gradient descent for multilayer nets", 1]];
+  const svg = d3.select("#time"), x = d3.scaleLinear([1956.6, 1967.4], [20, 680]);
+  svg.append("g").attr("class", "axis").attr("transform", "translate(0,125)").call(d3.axisBottom(x).tickValues(d3.range(1957, 1968)).tickFormat(d3.format("d")));
+  const e = svg.selectAll("g.e").data(events).join("g").attr("class", "e").attr("transform", d => `translate(${x(d[0])},125)`);
+  e.append("line").attr("y2", (d, i) => i % 2 ? 55 : -55).attr("stroke", LINE);
+  e.append("path").attr("d", d => d3.symbol(d[2] ? d3.symbolSquare : d3.symbolCircle, 140)()).attr("fill", d => d[2] ? S : P).attr("transform", (d, i) => `translate(0,${i % 2 ? 55 : -55})`);
+  e.append("text").attr("y", (d, i) => i % 2 ? 82 : -72).attr("text-anchor", "middle").text(d => Math.floor(d[0]));
+  tip(e, d => `${Math.floor(d[0])}: ${d[1]}`);
+  $("timeT").innerHTML = "<tr><th>Year</th><th>Event</th></tr>" + events.map(d => `<tr><td>${Math.floor(d[0])}</td><td>${d[1]}</td></tr>`).join("");
+})();
+</script>
+</body>
+</html>
