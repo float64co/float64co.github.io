@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@700&display=swap" rel="stylesheet">
 <style>
 :root{
   --body:"Inter Tight",system-ui,sans-serif;
@@ -59,9 +60,13 @@ footer{padding-top:56px;padding-bottom:80px;font-size:.95rem}
 h3,figure:not(.photo){clear:both}
 section{display:flow-root}
 @media(max-width:560px){.side{float:none;width:70%;margin:20px auto}}
+.nav{display:flex;align-items:center;padding:10px 28px 10px 0;background:var(--primary)}
+.brand{font:italic 700 36px/1 "IBM Plex Sans",sans-serif}
+.brand a{color:#fff;background:#000;padding:5px 10px;text-decoration:none}
 </style>
 </head>
 <body>
+<nav class="nav"><span class="brand"><a href="https://float64co.github.io/">Float64</a></span></nav>
 <header><div>
 <h1>Before backpropagation</h1>
 <p>Ten years in which machines began to learn from their mistakes, ran into a wall, and started to get past it: from Rosenblatt’s perceptron (1957) to Amari’s multilayer learning (1967).</p>
