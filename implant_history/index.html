@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal and Nerve: a history of neural implants</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --body:"Inter Tight",system-ui,sans-serif;
+  --primary:#088ce0; --second:#d9660f; --link:#0670b5;
+  --bg:#ffffff; --panel:#f4f8fb; --ink:#14202b; --muted:#566675; --line:#d5dee6;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#191919;--panel:#212427;--ink:#eef2f5;--muted:#a7b2bc;--line:#3a4249;--link:#4bb0f0}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.65 var(--body)}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif}
+header{background:var(--primary);color:#fff;padding:14vh 20px 10vh}
+header div,main,footer{max-width:760px;margin:0 auto}
+h1{font-size:clamp(2.2rem,7vw,4rem);line-height:1.08;margin:0 0 .4em}
+header p{font-size:1.25rem;margin:0}
+main,footer{padding:0 20px}
+section{padding-top:64px}
+h2{font-size:1.9rem;line-height:1.2;margin:.1em 0 .6em}
+.year{color:var(--link);font:700 .85rem/1 var(--body);letter-spacing:.12em;text-transform:uppercase}
+a{color:var(--link)}
+figure{margin:28px 0;padding:18px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+figcaption,.note{font:.85rem/1.5 var(--body);color:var(--muted)}
+figcaption{margin-top:10px}
+svg{display:block;width:100%;height:auto;overflow:visible;font:13px var(--body)}
+svg text{fill:var(--ink)}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font:.9rem var(--body);margin-bottom:12px}
+button{font:inherit;padding:6px 14px;border-radius:6px;border:1px solid var(--primary);background:transparent;color:var(--ink);cursor:pointer}
+button[aria-pressed="true"]{background:var(--primary);color:#fff}
+.read{font:600 .95rem var(--body);margin:8px 0}
+.key{display:flex;flex-wrap:wrap;gap:16px;font:.85rem var(--body);margin-bottom:8px}
+.key i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;background:var(--primary)}
+.key i.b{background:var(--second);border-radius:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:600px){.two{grid-template-columns:1fr}}
+.axis path,.axis line{stroke:var(--line)}
+.axis text{fill:var(--muted)}
+details{font:.85rem var(--body);margin-top:8px}
+table{border-collapse:collapse;margin-top:6px;width:100%}
+td,th{border-bottom:1px solid var(--line);padding:4px 8px;text-align:left;font-variant-numeric:tabular-nums}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font:.8rem/1.4 var(--body);padding:6px 9px;border-radius:6px;display:none;max-width:260px;z-index:9}
+blockquote{margin:24px 0;padding-left:18px;border-left:4px solid var(--primary);font-size:1.2rem}
+footer{padding-top:56px;padding-bottom:80px;font-size:.95rem}
+.photo{margin:28px 0;padding:0;background:none;border:0}
+.photo img{display:block;width:100%;height:auto;border-radius:8px}
+.side{float:right;width:220px;margin:4px 0 16px 24px}
+.people{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:28px 0}
+.people .photo{margin:0}
+.people img{aspect-ratio:3/4;object-fit:cover;object-position:top}
+h3,figure:not(.photo){clear:both}
+section{display:flow-root}
+@media(max-width:560px){.side{float:none;width:70%;margin:20px auto}}
+.nav{display:flex;align-items:center;padding:10px 28px 10px 0;background:var(--primary)}
+.brand{font:italic 700 36px/1 "IBM Plex Sans",sans-serif}
+.brand a{color:#fff;background:#000;padding:5px 10px;text-decoration:none}
+.people.three{grid-template-columns:repeat(3,1fr)}
+@media(max-width:560px){.people.three{grid-template-columns:1fr 1fr}}
+.tl{list-style:none;margin:20px 0 0;padding:0;border-left:3px solid var(--primary)}
+.tl li{position:relative;padding:0 0 14px 92px;font-size:.95rem;line-height:1.45}
+.tl li b{position:absolute;left:18px;font-variant-numeric:tabular-nums}
+.tl li::before{content:"";position:absolute;left:-8px;top:5px;width:13px;height:13px;border-radius:50%;background:var(--primary);border:2px solid var(--bg)}
+.tl li.b::before{background:var(--second);border-radius:2px}
+input[type=range]{accent-color:var(--primary)}
+img[src$="cochlear.png"]{max-width:520px;margin:0 auto}
+.side{clear:right}
+</style>
+</head>
+<body>
+<nav class="nav"><span class="brand"><a href="https://float64co.github.io/" target="_blank" rel="noopener">Float64</a></span></nav>
+<header><div>
+<h1>Signal and Nerve</h1>
+<p>A history of neural implants: from twitching frog legs to people who speak and walk again through electrodes.</p>
+</div></header>
+<main>
+<section>
+<div class="year">1780s–1874</div>
+<h2>The body runs on electricity</h2>
+<figure class="photo side"><img src="img/galvani.jpg" alt="Painted portrait of Luigi Galvani" loading="eager"><figcaption>Luigi Galvani. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:Luigi_Galvani,_oil-painting.jpg" target="_blank" rel="noopener">unidentified painter</a>, public domain.</span></figcaption></figure>
+<p>In the 1780s Luigi Galvani saw the legs of dead frogs twitch when struck by an electrical spark. He argued that animals had an electricity of their own; Alessandro Volta disputed it, and the quarrel helped produce the battery.</p>
+<p>In 1870 Eduard Hitzig and Gustav Fritsch applied current to the exposed cortex of a dog, without anaesthetic, and produced movement. Particular places on the brain did particular things.</p>
+<div class="people"><figure class="photo "><img src="img/fritsch.jpg" alt="Portrait of Gustav Fritsch" loading="eager"><figcaption>Gustav Fritsch. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:Gustav_Theodor_Fritsch_(cropped).jpg" target="_blank" rel="noopener">Rudolf Dührkoop</a>, public domain.</span></figcaption></figure><figure class="photo "><img src="img/hitzig.jpg" alt="Portrait of Eduard Hitzig" loading="eager"><figcaption>Eduard Hitzig. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:Eduard_Hitzig_(1898).jpg" target="_blank" rel="noopener">unknown photographer</a>, public domain.</span></figcaption></figure></div>
+<figure class="photo side"><img src="img/bartholow.jpg" alt="Portrait of Roberts Bartholow" loading="eager"><figcaption>Roberts Bartholow. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:Roberts_Bartholow.jpg" target="_blank" rel="noopener">Frederick Gutekunst</a>, public domain.</span></figcaption></figure>
+<p>In 1874, in Cincinnati, Roberts Bartholow pushed needle electrodes into the exposed brain of a patient, Mary Rafferty. She suffered seizures, fell into a coma, revived, and died after a further seizure. He said she had consented; critics noted that he had himself described her as “feeble-minded”. The American Medical Association censured him.</p>
+<p>The two questions that run through this whole history were already present: <em>what can a current do to a brain</em>, and <em>who gets to decide?</em></p>
+</section>
+<section>
+<div class="year">1930s–1960s</div>
+<h2>Electrodes that stay in</h2>
+<figure class="photo side"><img src="img/hess.jpg" alt="Portrait of Walter Rudolf Hess" loading="eager"><figcaption>Walter Rudolf Hess. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:Walter_Hess.jpg" target="_blank" rel="noopener">Nobel Foundation</a>, public domain.</span></figcaption></figure>
+<p>From the 1930s Walter Rudolf Hess used fine electrodes to stimulate the deep brains of cats, mapping regions that control the internal organs and behaviour. He shared the 1949 Nobel Prize.</p>
+<figure class="photo side"><img src="img/delgado.png" alt="Black and white portrait of José Delgado"><figcaption>José Delgado. <span>Photo: <a href="https://commons.wikimedia.org/wiki/File:Jos%C3%A9_Manuel_Rodriguez_Delgado.png" target="_blank" rel="noopener">unknown photographer, via Yale Medical Library</a>, listed as public domain.</span></figcaption></figure>
+<p>José Delgado, at Yale, went further with a radio-controlled implant, the <em>stimoceiver</em>. In 1964, at a ranch in Córdoba, Spain, he stopped a charging bull by pressing a button. <em>The New York Times</em> reported it in May 1965. It showed less than it seemed to: the stimulation clearly interrupted or turned the animal’s movement, but the claim that it reduced aggression <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5480854/" target="_blank" rel="noopener">goes beyond the evidence</a>.</p>
+<p><a href="https://www.youtube.com/watch?v=eK2Hopm5s_c" target="_blank" rel="noopener">▶ Watch the charging bull demonstration</a></p>
+<p>At Tulane, Robert Heath placed deep electrodes in what is reported as more than 54 human subjects. His work is now considered highly controversial and ethically troubling.</p>
+</section>
+<section>
+<div class="year">1957–1978</div>
+<h2>The first sense restored</h2>
+<p>In Paris in 1957, André Djourno and Charles Eyriès electrically stimulated the hearing system of a deaf patient. William House implanted patients in 1961. In December 1977 a device by Ingeborg and Erwin Hochmair was implanted in Austria, and in August 1978 Graeme Clark’s multichannel implant followed in Melbourne.</p>
+<div class="people"><figure class="photo "><img src="img/house.jpg" alt="Portrait of William House" loading="eager"><figcaption>William House, 1968. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:William_F._House,_M.D.jpg" target="_blank" rel="noopener">House Ear Institute</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>.</span></figcaption></figure><figure class="photo "><img src="img/hochmair.jpg" alt="Portrait of Ingeborg Hochmair" loading="eager"><figcaption>Ingeborg Hochmair. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:Ingeborg_J._Hochmair-Desoyer.jpg" target="_blank" rel="noopener">Edith.mitschnigg</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>.</span></figcaption></figure></div>
+<p>The trick is that the cochlea is laid out by pitch. Stimulate different places along it and the listener hears different pitches. More independent channels preserve more of a sound’s shape.</p>
+<figure>
+<div class="key"><span><i></i>Sound entering the microphone</span><span><i class="b"></i>What the channels convey</span></div>
+<div class="controls"><label>Channels <input id="ch" type="range" min="1" max="22" value="4"> <b id="chv"></b></label></div>
+<svg id="coch" viewBox="0 0 640 280" role="img" aria-label="A sound spectrum approximated by a number of channels"></svg>
+<figcaption>A deliberately simple picture with an invented sound. Real processors also convey timing, and neighbouring electrodes blur into each other.</figcaption>
+</figure>
+<figure class="photo "><img src="img/cochlear.png" alt="Diagram of a cochlear implant showing the sound processor, internal implant and electrode in the cochlea" loading="eager"><figcaption>A cochlear implant: microphone and processor outside, electrode threaded into the cochlea. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:Blausen_0244_CochlearImplant_01.png" target="_blank" rel="noopener">Blausen.com staff</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>.</span></figcaption></figure>
+</section>
+<section>
+<div class="year">1967–1987</div>
+<h2>Sight, pain and movement</h2>
+<figure class="photo side"><img src="img/brindley.jpg" alt="Giles Brindley in the early 1950s" loading="eager"><figcaption>Giles Brindley in the early 1950s. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:GilesBrindley1952.jpg" target="_blank" rel="noopener">Ratio Club photograph</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</span></figcaption></figure>
+<p>In 1968 Giles Brindley and W. S. Lewin placed 80 electrodes on the visual cortex of a 52-year-old blind woman. Stimulation made her see spots of light, called phosphenes. It was not vision, but it showed a route in.</p>
+<p>A year earlier, in 1967, C. Norman Shealy and colleagues reported an electrode on the spinal cord to block chronic pain.</p>
+<figure class="photo side"><img src="img/benabid.jpg" alt="Alim Louis Benabid seated" loading="eager"><figcaption>Alim Louis Benabid, 2017. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:Alim_Louis_Benabid_20170908.jpg" target="_blank" rel="noopener">Office of the President, Taiwan</a>, <a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener">CC BY 2.0</a>.</span></figcaption></figure>
+<p>In 1987 in Grenoble, Alim Louis Benabid noticed during surgery that high-frequency stimulation deep in the brain could stop a tremor, without destroying tissue. He and Pierre Pollak developed this into modern deep brain stimulation, later a major treatment for Parkinson’s disease, delivered by a pacemaker-like device. The US approved it for tremor in 1997 and for Parkinson’s disease in 2002.</p>
+</section>
+<section>
+<div class="year">1969–2012</div>
+<h2>Reading the brain</h2>
+<figure class="photo side"><img src="img/fetz.jpg" alt="Portrait of Eberhard Fetz" loading="eager"><figcaption>Eberhard Fetz. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:Eberhard_Fetz_1.jpg" target="_blank" rel="noopener">Mark Stone</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</span></figcaption></figure>
+<p>So far the current went <em>in</em>. In 1969 Eberhard Fetz showed the other direction was possible: monkeys rewarded with food learned to raise the firing rate of single neurons in their motor cortex, usually guided by a meter or by clicks.</p>
+<p>Many neurons in motor cortex fire a little harder for one direction of movement than others. No single one is reliable, but a population of them together points quite accurately. Try it.</p>
+<figure>
+<div class="key"><span><i></i>Direction you intend</span><span><i class="b"></i>Direction decoded</span></div>
+<div class="controls"><label>Neurons recorded <input id="nn" type="range" min="2" max="200" value="10"> <b id="nnv"></b></label></div>
+<div class="read" id="dRead"></div>
+<svg id="dec" viewBox="0 0 640 300" role="img" aria-label="Simulated neurons decoding an intended direction"></svg>
+<figcaption><strong>A simulation, not recorded data.</strong> Click or drag on the circle to choose a direction. Bars show the noisy firing of up to 40 of the simulated neurons; the decoder is a simple weighted vote.</figcaption>
+</figure>
+<p>In 1998 Philip Kennedy and Roy Bakay implanted a locked-in man, Johnny Ray, who learned to move a cursor. A grid of needle electrodes from Richard Normann’s group, the “Utah array”, made it practical to record many neurons at once.</p>
+<figure class="photo "><img src="img/utah.jpg" alt="Patent drawing of a square grid of needle electrodes" loading="eager"><figcaption>The needle array, from Richard Normann’s US patent 5,215,088. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:Utah_array_pat5215088.jpg" target="_blank" rel="noopener">Richard A. Normann</a>, public domain.</span></figcaption></figure>
+<p>In 2004 Matt Nagle, paralysed from the neck down, received such an array in the BrainGate trial and used it to move a cursor. In 2012 the team reported that Cathy Hutchinson had steered a robotic arm to bring a bottle of coffee to her mouth and drink.</p>
+<figure class="photo side"><img src="img/donoghue.jpg" alt="John Donoghue speaking" loading="eager"><figcaption>John Donoghue, a leader of the BrainGate work. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:Unlocking_Brain_Data_-_John_Donoghue_0m20s.jpg" target="_blank" rel="noopener">World Economic Forum</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>.</span></figcaption></figure>
+<p>These were laboratory systems: a cable through the skull, a rack of computers and researchers on hand.</p>
+</section>
+<section>
+<div class="year">2016</div>
+<h2>Neural dust</h2>
+<p>Cables and bulky hardware held these systems back. In 2016 Dongjin Seo, Jose Carmena, Michel Maharbiz and colleagues at UC Berkeley, in work supported by DARPA, demonstrated a different approach: <em>neural dust</em>, a tiny wireless sensor powered and read by ultrasound.</p>
+<p>The sensor, or “mote”, was about 3 × 1 × 0.8 mm, and it recorded from the muscles and peripheral nerves of rats. That was still far from the brain, and far from dust: the researchers’ 2013 goal had been a cube 50 micrometres on a side. But it <a href="https://news.berkeley.edu/2016/08/03/sprinkling-of-neural-dust-opens-door-to-electroceuticals/" target="_blank" rel="noopener">pointed towards implants with no wires at all</a>.</p>
+</section>
+<section>
+<div class="year">2019–2024</div>
+<h2>Walking and talking</h2>
+<p>In 2023 Grégoire Courtine, Jocelyne Bloch and colleagues described a “digital bridge” for Gert-Jan Oskam, paralysed after a cycling accident. One implant reads movement intentions from over the brain and drives another that stimulates the spinal cord. He could stand, walk and climb stairs. It was a result in one person.</p>
+<div class="people"><figure class="photo "><img src="img/courtine.jpg" alt="Portrait of Grégoire Courtine" loading="eager"><figcaption>Grégoire Courtine, 2014. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:Gr%C3%A9goire_Courtine_in_2014.jpg" target="_blank" rel="noopener">EPFL</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</span></figcaption></figure><figure class="photo "><img src="img/bloch.jpg" alt="Portrait of Jocelyne Bloch" loading="eager"><figcaption>Jocelyne Bloch, 2019. <span>Photo/image: <a href="https://commons.wikimedia.org/wiki/File:EPFL_Jocelyne_Bloch_Portrait.jpg" target="_blank" rel="noopener">EPFL</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</span></figcaption></figure></div>
+<p>The same year two teams turned attempted speech into text or voice. Stanford’s decoded a woman with ALS, Pat Bennett, at 62 words a minute; a team at UC San Francisco reached 78 with a woman who had had a stroke.</p>
+<figure>
+<svg id="wpm" viewBox="0 0 640 170" role="img" aria-label="Words per minute: 62 and 78 decoded in 2023, about 160 in conversation"></svg>
+<figcaption>Words per minute. The two studies used different methods, participants and vocabularies, so they are not a head-to-head contest. Conversation speed is approximate.</figcaption>
+</figure>
+<p>In 2024 a UC Davis team reported that Casey Harrell, who has ALS, could have his attempted words decoded with up to 97% accuracy.</p>
+<p>Companies arrived too. Synchron’s Stentrode, threaded in through a blood vessel, began human trials in 2019. Neuralink announced its first human implant in January 2024; the recipient, Noland Arbaugh, controlled a computer with it, though some of its electrode threads later pulled back.</p>
+</section>
+<section>
+<div class="year">2026</div>
+<h2>From experiment to product</h2>
+<p>In March 2026 China’s regulator approved an implant from Neuracle for some people paralysed by spinal cord injury. It was billed as the first marketed invasive brain–computer interface, though its electrodes rest on the brain’s outer membrane and some call it semi-invasive. Neuralink and Synchron were still running trials. In July, Science Corporation <a href="https://science.xyz/news/ce-mark" target="_blank" rel="noopener">announced a European CE mark</a> for PRIMA, an implant in the eye that aims to restore some vision.</p>
+<p>The open questions are no longer only technical. Who maintains an implant if its maker folds? Who owns the recordings? How long will electrodes last in living tissue?</p>
+<figure>
+<svg id="count" viewBox="0 0 640 330" role="img" aria-label="Electrode counts of selected implants from 1957 to 2024, on a logarithmic scale"></svg>
+<details><summary>Table of values</summary><table id="countT"></table></details>
+<figcaption>Electrode or channel counts for selected devices, logarithmic scale. They do different jobs, and more is not automatically better. The Brindley figure comes from a secondary source.</figcaption>
+</figure>
+</section>
+<section>
+<div class="year">Looking back</div>
+<h2>The timeline</h2>
+<div class="key"><span><i></i>Putting signals in (and early discoveries)</span><span><i class="b"></i>Reading signals out</span></div>
+<figure><svg id="over" viewBox="0 0 700 90" role="img" aria-label="Events from 1780 to 2026, crowding towards the present"></svg>
+<figcaption>Each mark is an entry in the list below. Point at one. Notice the crowding at the right.</figcaption></figure>
+<ol class="tl" id="tl"></ol>
+</section>
+</main>
+<footer>
+<h3>Sources and further reading</h3>
+<p>Wikipedia: <a href="https://en.wikipedia.org/wiki/Luigi_Galvani" target="_blank" rel="noopener">Galvani</a>, <a href="https://en.wikipedia.org/wiki/Eduard_Hitzig" target="_blank" rel="noopener">Hitzig</a>, <a href="https://en.wikipedia.org/wiki/Roberts_Bartholow" target="_blank" rel="noopener">Bartholow</a>, <a href="https://en.wikipedia.org/wiki/Walter_Rudolf_Hess" target="_blank" rel="noopener">Hess</a>, <a href="https://en.wikipedia.org/wiki/Jos%C3%A9_Manuel_Rodr%C3%ADguez_Delgado" target="_blank" rel="noopener">Delgado</a>, <a href="https://en.wikipedia.org/wiki/Robert_Galbraith_Heath" target="_blank" rel="noopener">Heath</a>, <a href="https://en.wikipedia.org/wiki/Cochlear_implant" target="_blank" rel="noopener">Cochlear implant</a>, <a href="https://en.wikipedia.org/wiki/Neuroprosthetics" target="_blank" rel="noopener">Neuroprosthetics</a>, <a href="https://en.wikipedia.org/wiki/Spinal_cord_stimulator" target="_blank" rel="noopener">Spinal cord stimulator</a>, <a href="https://en.wikipedia.org/wiki/Alim_Louis_Benabid" target="_blank" rel="noopener">Benabid</a>, <a href="https://en.wikipedia.org/wiki/Deep_brain_stimulation" target="_blank" rel="noopener">Deep brain stimulation</a>, <a href="https://en.wikipedia.org/wiki/Brain%E2%80%93computer_interface" target="_blank" rel="noopener">Brain–computer interface</a>, <a href="https://en.wikipedia.org/wiki/BrainGate" target="_blank" rel="noopener">BrainGate</a>, <a href="https://en.wikipedia.org/wiki/Neuralink" target="_blank" rel="noopener">Neuralink</a>, <a href="https://en.wikipedia.org/wiki/Stent-electrode_recording_array" target="_blank" rel="noopener">Stentrode</a>.</p>
+<ul>
+<li><a href="https://news.berkeley.edu/2016/08/03/sprinkling-of-neural-dust-opens-door-to-electroceuticals/" target="_blank" rel="noopener">UC Berkeley on neural dust</a> (2016)</li>
+<li><a href="https://actu.epfl.ch/news/thought-controlled-walking-again-after-spinal-co-4" target="_blank" rel="noopener">EPFL on the digital bridge</a> (2023)</li>
+<li><a href="https://med.stanford.edu/news/all-news/2023/08/brain-implant-speech-als.html" target="_blank" rel="noopener">Stanford</a> and <a href="https://neurosurgery.ucsf.edu/news/brain-reading-devices-allow-paralysed-people-talk-using-their-thoughts" target="_blank" rel="noopener">UCSF</a> on speech decoding (2023)</li>
+<li><a href="https://www.ucdavis.edu/news/brain-computer-interface-allows-man-als-speak" target="_blank" rel="noopener">UC Davis on Casey Harrell</a> (2024)</li>
+<li><a href="https://thenextweb.com/news/brain-implants-bci-china-neuralink-commercial-race" target="_blank" rel="noopener">The Next Web on China’s approval</a> (2026)</li>
+<li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5480854/" target="_blank" rel="noopener">Marzullo on Delgado’s bulls</a> (2017)</li>
+<li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC1351724/" target="_blank" rel="noopener">Brindley and Lewin’s paper</a> (1968) and <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10826467/" target="_blank" rel="noopener">Metzger and colleagues</a> (2023)</li>
+</ul>
+<p class="note">Much of this rests on encyclopedia, university press and news accounts, not the original papers. No suitable freely licensed photo turned up for several people, including Heath, Djourno, Clark, Shealy, Kennedy and the patients. The interactive figures are simplified illustrations.</p>
+</footer>
+<div id="tip"></div>
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script>
+if (!window.d3) document.querySelector("main").insertAdjacentHTML("afterbegin","<p><strong>The figures need the D3 library, which did not load. Check your internet connection and reload.</strong></p>");
+const $ = id => document.getElementById(id);
+const P="var(--primary)", S="var(--second)", INK="var(--ink)", LINE="var(--line)", BG="var(--bg)";
+const tip = (sel, text) => sel
+  .on("pointermove.tip", (e,d) => { const t=$("tip"); t.textContent=text(d); t.style.display="block";
+    t.style.left=Math.min(e.clientX+12, innerWidth-270)+"px"; t.style.top=e.clientY+14+"px"; })
+  .on("pointerleave.tip", () => $("tip").style.display="none");
+const axis = (svg, t, a) => svg.append("g").attr("class","axis").attr("transform",t).call(a);
+const label = (svg,x,y,t,anchor="middle") => svg.append("text").attr("x",x).attr("y",y).attr("text-anchor",anchor).text(t);
+
+/* cochlear channels */
+(function(){
+  const svg=d3.select("#coch"), x=d3.scaleLog([100,8000],[20,620]), y=d3.scaleLinear([0,1.1],[235,10]);
+  const bump=(f,c,a,w)=>a*Math.exp(-((Math.log2(f/c)/w)**2));
+  const sound=f=>.08+bump(f,300,.9,.45)+bump(f,1200,.65,.3)+bump(f,3000,.45,.35);
+  const fs=d3.range(400).map(i=>100*80**(i/399));
+  const bars=svg.append("g");
+  axis(svg,"translate(0,235)",d3.axisBottom(x).tickValues([100,250,500,1000,2000,4000,8000]).tickFormat(d3.format("~s")));
+  label(svg,320,275,"pitch (Hz): low to high");
+  svg.append("path").attr("fill","none").attr("stroke",P).attr("stroke-width",2.5).attr("d",d3.line(x,f=>y(sound(f)))(fs));
+  const step=svg.append("path").attr("fill","none").attr("stroke",S).attr("stroke-width",2.5);
+  function draw(){
+    const n=+$("ch").value; $("chv").textContent=n;
+    const bands=d3.range(n).map(i=>{const lo=100*80**(i/n), hi=100*80**((i+1)/n);
+      return {lo,hi,v:d3.mean(d3.range(40),j=>sound(lo*(hi/lo)**((j+.5)/40)))};});
+    tip(bars.selectAll("rect").data(bands).join("rect").attr("x",d=>x(d.lo)+1).attr("width",d=>Math.max(1,x(d.hi)-x(d.lo)-2))
+      .attr("y",d=>y(d.v)).attr("height",d=>235-y(d.v)).attr("fill",S).attr("opacity",.2), d=>`${Math.round(d.lo)}–${Math.round(d.hi)} Hz`);
+    step.attr("d","M"+bands.map(d=>`${x(d.lo)},${y(d.v)}L${x(d.hi)},${y(d.v)}`).join("L"));
+  }
+  $("ch").oninput=draw; draw();
+})();
+
+/* population decoding */
+(function(){
+  const svg=d3.select("#dec"), cx=150, cy=150, R=120, noise=d3.randomNormal(0,10);
+  const phi=d3.range(200).map(()=>Math.random()*2*Math.PI);
+  let theta=-.7;
+  const pad=svg.append("circle").attr("cx",cx).attr("cy",cy).attr("r",R).attr("fill",BG).attr("stroke",LINE).style("cursor","crosshair").style("touch-action","none");
+  const arrow=(c,w,dash)=>svg.append("line").attr("x1",cx).attr("y1",cy).attr("stroke",c).attr("stroke-width",w).attr("stroke-linecap","round").attr("stroke-dasharray",dash).style("pointer-events","none");
+  const want=arrow(P,7,null), got=arrow(S,4,"9 6");
+  const bars=svg.append("g");
+  label(svg,465,285,"firing of individual neurons");
+  svg.append("line").attr("x1",310).attr("x2",620).attr("y1",260).attr("y2",260).attr("stroke",LINE);
+  const rates=(n,t)=>d3.range(n).map(i=>20+15*Math.cos(t-phi[i])+noise());
+  const decode=r=>{let a=0,b=0; r.forEach((v,i)=>{a+=(v-20)*Math.cos(phi[i]); b+=(v-20)*Math.sin(phi[i]);}); return Math.atan2(b,a);};
+  const err=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)))*180/Math.PI;
+  let typical=0;
+  function score(){ const n=+$("nn").value; $("nnv").textContent=n; typical=d3.mean(d3.range(500),()=>{const t=Math.random()*2*Math.PI; return err(t,decode(rates(n,t)));}); }
+  function draw(){
+    const n=+$("nn").value, r=rates(n,theta), g=decode(r);
+    want.attr("x2",cx+R*.95*Math.cos(theta)).attr("y2",cy+R*.95*Math.sin(theta));
+    got.attr("x2",cx+R*.8*Math.cos(g)).attr("y2",cy+R*.8*Math.sin(g));
+    const shown=r.slice(0,40), w=310/shown.length;
+    bars.selectAll("rect").data(shown).join("rect").attr("x",(d,i)=>310+i*w).attr("width",Math.max(1,w-2)).attr("y",d=>260-Math.max(0,d)*3.5).attr("height",d=>Math.max(0,d)*3.5).attr("fill",P);
+    $("dRead").textContent=`Error right now: ${Math.round(err(theta,g))}° · typical error with ${n} neurons: ${Math.round(typical)}°`;
+  }
+  const aim=e=>{const [mx,my]=d3.pointer(e,svg.node()); theta=Math.atan2(my-cy,mx-cx); draw();};
+  pad.call(d3.drag().container(svg.node()).on("start drag",e=>aim(e.sourceEvent.touches?e.sourceEvent.touches[0]:e.sourceEvent)));
+  $("nn").oninput=()=>{score(); draw();};
+  score(); draw(); setInterval(draw,600);
+})();
+
+/* words per minute */
+(function(){
+  const svg=d3.select("#wpm"), x=d3.scaleLinear([0,175],[170,620]);
+  const rows=[["Stanford, 2023",62,P],["UCSF, 2023",78,P],["Conversation",160,"var(--muted)"]];
+  const g=svg.selectAll("g").data(rows).join("g").attr("transform",(d,i)=>`translate(0,${15+i*48})`);
+  g.append("text").attr("x",158).attr("y",19).attr("text-anchor","end").text(d=>d[0]);
+  g.append("path").attr("fill",d=>d[2]).attr("d",d=>`M${x(0)},0H${x(d[1])-4}q4,0 4,4V24q0,4 -4,4H${x(0)}Z`);
+  g.append("text").attr("x",d=>x(d[1])+8).attr("y",19).text((d,i)=>(i==2?"about ":"")+d[1]);
+})();
+
+/* electrode counts */
+(function(){
+  const rows=[[1957,1,"Djourno and Eyriès"],[1968,80,"Brindley and Lewin"],[1977,8,"Hochmair cochlear"],[2004,96,"BrainGate array"],[2023,253,"UCSF speech grid"],[2024,1024,"Neuralink"]];
+  const svg=d3.select("#count"), x=d3.scaleLinear([1952,2030],[55,610]), y=d3.scaleLog([.8,2500],[280,15]);
+  axis(svg,"translate(0,280)",d3.axisBottom(x).tickFormat(d3.format("d")).ticks(8));
+  axis(svg,"translate(55,0)",d3.axisLeft(y).tickValues([1,10,100,1000]).tickFormat(d3.format(",")));
+  tip(svg.append("g").selectAll("circle").data(rows).join("circle").attr("cx",d=>x(d[0])).attr("cy",d=>y(d[1])).attr("r",7).attr("fill",P).attr("stroke",BG).attr("stroke-width",2), d=>`${d[2]}, ${d[0]}: ${d[1].toLocaleString()}`);
+  const pos=[[10,-8,"start"],[0,-14,"middle"],[0,-14,"middle"],[-12,4,"end"],[-12,0,"end"],[-12,4,"end"]];
+  rows.forEach((d,i)=>label(svg,x(d[0])+pos[i][0],y(d[1])+pos[i][1],`${d[2]} · ${d[1].toLocaleString()}`,pos[i][2]));
+  $("countT").innerHTML="<tr><th>Year</th><th>Device</th><th>Electrodes or channels</th></tr>"+rows.map(d=>`<tr><td>${d[0]}</td><td>${d[2]}</td><td>${d[1].toLocaleString()}</td></tr>`).join("");
+})();
+
+/* timeline: 0 = signals in / discovery, 1 = reading out */
+(function(){
+  const ev=[[1780,"Galvani’s frog legs",0],[1870,"Hitzig and Fritsch stimulate a dog’s cortex",0],[1874,"Bartholow’s experiment on Mary Rafferty",0],
+  [1949,"Hess shares the Nobel Prize for brain mapping",0],[1957,"Djourno and Eyriès stimulate the hearing system",0],[1961,"House implants deaf patients",0],
+  [1964,"Delgado’s bull",0],[1967,"Spinal cord stimulation for pain",0],[1968,"Brindley and Lewin’s visual implant",0],[1969,"Fetz: monkeys learn to raise a neuron’s firing rate",1],
+  [1977,"Hochmair cochlear implant",0],[1978,"Clark’s multichannel cochlear implant",0],[1987,"Benabid stops tremor with deep stimulation",0],[1998,"Johnny Ray moves a cursor",1],
+  [2004,"Matt Nagle joins BrainGate",1],[2012,"Cathy Hutchinson drinks using a robotic arm",1],[2016,"Neural dust: wireless ultrasonic sensors tested in rats",1],[2019,"First Stentrode human trials",1],[2023,"Digital bridge to the spinal cord",1],
+  [2023,"Speech decoded at 62 and 78 words a minute",1],[2024,"Neuralink’s first human implant; UC Davis speech decoding",1],[2026,"China approves a commercial implant",1],[2026,"CE mark for the PRIMA retinal implant",0]];
+  d3.select("#tl").selectAll("li").data(ev).join("li").attr("class",d=>d[2]?"b":null).html(d=>`<b>${d[0]}</b>${d[1]}`);
+  const svg=d3.select("#over"), x=d3.scaleLinear([1770,2030],[15,685]);
+  axis(svg,"translate(0,55)",d3.axisBottom(x).tickFormat(d3.format("d")).ticks(10));
+  tip(svg.append("g").selectAll("path").data(ev).join("path").attr("d",d=>d3.symbol(d[2]?d3.symbolSquare:d3.symbolCircle,70)())
+    .attr("fill",d=>d[2]?S:P).attr("stroke",BG).attr("transform",d=>`translate(${x(d[0])},${d[2]?22:40})`), d=>`${d[0]}: ${d[1]}`);
+})();
+</script>
+</body>
+</html>
